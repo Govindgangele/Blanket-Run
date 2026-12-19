@@ -58,6 +58,8 @@ const messages: Record<string,string> = {
   INVALID_INTAKE:'Enter a positive intake and a unique reference.',
   DUPLICATE_REFERENCE:'This stock reference was used. Check the ledger before making another entry.',
   INVALID_CUTOFF:'Choose a receiving time in the future.',
+  INVALID_REASON:'Enter a short, nonblank reason within 160 characters.',
+  INVALID_FIELDS:'Check the quantity, reference, receiving cutoff and any required reason.',
 }
 const unknown:Outcome = { kind:'unknown', message:'Outcome unknown. Keep this tab open. Check the original request before starting another action.' }
 const lifetime = 7*24*60*60*1000
@@ -68,9 +70,10 @@ type Sender = (intent:Intent,signal:AbortSignal)=>Promise<Response>
 
 function validReceipt(data:Partial<Result>|null,command:Mutation) {
   return data?.op===command.op && typeof data.eventId==='string' && !!data.eventId &&
-    typeof data.resourceId==='string' && !!data.resourceId && Number.isInteger(data.version) &&
+    typeof data.resourceId==='string' && !!data.resourceId &&
+    typeof data.version==='number' && Number.isSafeInteger(data.version) && data.version>=0 &&
     Number.isFinite(Date.parse(data.serverTime ?? '')) &&
-    (command.op!=='allocate' || command.body.winners.every(id=>typeof data.tripIds?.[id]==='string'))
+    (command.op!=='allocate' || command.body.winners.every(id=>typeof data.tripIds?.[id]==='string' && !!data.tripIds[id]))
 }
 
 // Ambiguous responses keep the exact request alive. A fresh token may be used on each retry.

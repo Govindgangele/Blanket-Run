@@ -28,6 +28,8 @@ Open the loopback address Vite prints, normally http://127.0.0.1:5173/. Leave al
 
 Configured sessions can record intake, enter signed corrections, pause or resume dispatch, and create, edit or cancel eligible shelter requests. Review all quantities, references and cutoff times before confirming. Do not include personal data in reasons.
 
+Warehouse staff review the server's ordered allocation and skipped requests. A change of warehouse version or expiration invalidates approval. The warehouse can release a reservation back to the queue before pickup. Volunteers confirm capacity to claim one trip and may withdraw before pickup. Warehouse staff enter the physical trip label and driver reference independently. Stop if either differs, the hold has expired, the board is stale or the outcome is unknown. Reporting, rerouting, acceptance, receipt and physical return commands are still pending.
+
 The browser saves one unresolved action in tab storage before sending, scoped to the API, signed-in subject, role, site and actor. This includes the request body and key, without directions or an access token. A dropped response does not indicate failure. Keep the tab open, reconnect, sign in again if needed, then use **Retry same request**. This can execute the original command if it never arrived. Never submit a replacement while the outcome is uncertain. Tab closure or clearing site data can lose local recovery. Verify against dispatch records in that case, on a key conflict, or after the seven-day replay limit.
 
 ### Review walkthrough
@@ -36,6 +38,13 @@ The browser saves one unresolved action in tab storage before sending, scoped to
 2. Switch to Waiting for the allocation preview. The server supplies the proposed list and reasons. Site IDs are shown where no authorized trip supplies a shelter name.
 3. On Volunteer 01 compare Reserved, Claimed, Picked up, Needs review, Rerouted and Acknowledged. Verify the change from coarse areas to pickup, the stop instruction and the return of directions only after acknowledgment. Check Volunteer 02 has no access to the holder's trip.
 4. On Rerouted compare North Shelter and River Shelter. North has a canceled request without a trip link. River has the incoming trip. Check Delivered, then use the keyboard at 360px and 1366px. Stop the mock, refresh, check the warning and hidden directions, restart it and refresh.
+5. Practice the dispatch sequence with Warehouse → Waiting → Approve allocation. Review and confirm, then open the Reserved sample. Choose Volunteer 01, confirm capacity and open the Claimed sample. Switch to Warehouse, choose Verify pickup and enter BR-101 and V01. Confirm and open the Picked up sample. The eight samples are independent. Changing scenes does not persist form entries or simulate an actual race.
+
+### Optional browser regression check
+
+With the loopback Vite server on port 5173, a local Chrome installation and Playwright available to Node, run `node web/tests/browser.cjs` from the root. Leave the three live settings unset. This optional check uses the host's [Playwright](https://www.npmjs.com/package/playwright) (tested with 1.62.1, Apache-2.0, unmodified). It is separate from the offline npm test suite and adds no runtime dependency.
+
+Inside the test page only, a fixture mounts the actual console with a fake identity and intercepted HTTP replies. The checks cover all ten write paths, a lost stock response and same-key recovery after a reload, queue change, stale and expired previews, a losing claim, reopening, offline pickup and a refreshed in-transit card. No actual sign-in, cloud write, competing clients, worker run or domain decision is exercised.
 
 ### Deployment configuration for D
 

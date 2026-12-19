@@ -115,6 +115,15 @@ dialog input{font-weight:400;min-width:0}
 .summary dd{color:var(--dark)}
 .feedback .summary{margin:12px 0}
 .feedback .primary{max-width:300px}
+dialog .capacity{display:flex;align-items:center;gap:12px;min-height:44px}
+.capacity input{accent-color:var(--teal);width:22px;height:22px;margin:0;flex:none}
+.toolbar a{margin-right:auto;font-size:14px;font-weight:600;color:var(--teal)}
+.task-info,.proposal{padding:14px;border-radius:9px;background:#eef5ef}
+.proposal p,.task-info p{font-size:14px;margin-top:4px}
+.proposal.skipped{background:#f6f3ea}
+.winners{margin:0;padding-left:20px}
+.winners li+li{margin-top:8px}
+.timer{font:500 14px Mono,monospace;color:var(--teal)}
 @media(min-width:540px){
   .wrap{width:min(92%,1220px)}
   .heading{margin-bottom:22px}

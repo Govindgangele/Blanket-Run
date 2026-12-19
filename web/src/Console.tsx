@@ -5,9 +5,10 @@ import { expired, filters, findTrips, linkedTrip, time, volunteer, type Filter }
 import { useBoard } from './useBoard'
 import { Brand, Empty, Icon, Notice, Status, TripCard, type Context } from './ui'
 import { History, OrderDetails, Read, TripDetails } from './Reads'
-import { Action, Actions } from './Actions'
-import { canCancel } from './forms'
+import { Action, Actions, useActionLock } from './Actions'
+import { blocked, canCancel } from './forms'
 import type { Mutation } from './commands'
+import { Allocation } from './Allocation'
 
 type Page = Context & {api:Api; example?:string}
 const titles = {WAREHOUSE:'Dispatch board',VOLUNTEER:'My trip',SHELTER:'My requests'}
@@ -26,7 +27,7 @@ export function Console({api,example,controls,logout,practice,feedback}:{
     function navigate() {
       if (!role) return
       const target = location.hash.slice(1)
-      const valid = role==='WAREHOUSE' && ['trips','requests','inventory','activity'].includes(target)
+      const valid = role==='WAREHOUSE' && ['trips','requests','inventory','activity','allocation'].includes(target)
       const id = valid ? target : homes[role]
       if (id!==target) history.replaceState(null,'','#'+id)
       setSection(id)
@@ -68,10 +69,10 @@ export function Console({api,example,controls,logout,practice,feedback}:{
         <button className="plain" onClick={clearOffers}>Dismiss</button></Notice>}
       {feedback}
       {context && snapshot && <Actions key={[role,snapshot.me.actorRef,snapshot.me.siteId].join(':')}
-        {...context} me={snapshot.me} refresh={refresh} practice={practice}>
+        {...context} me={snapshot.me} refreshed={snapshot.refreshed} refresh={refresh} practice={practice}>
         {role==='WAREHOUSE' && <Warehouse {...context}/>}
         {role==='SHELTER' && <Shelter {...context} siteId={snapshot.me.siteId!}/>}
-        {role==='VOLUNTEER' && <Driver {...context}/>}
+        {role==='VOLUNTEER' && <Driver {...context} driverRef={snapshot.me.actorRef}/>}
       </Actions>}
     </main>
   </>
@@ -134,6 +135,8 @@ function Warehouse(p:Page) {
   return <>
     <Ledger board={board}/>
     <div className="toolbar">
+      {waiting.length>0 && !board.paused && (!import.meta.env.DEV || !example || example==='waiting') &&
+        <a className="plain" href="#allocation">Review allocation <Icon name="down"/></a>}
       <Action task={{op:'pause',wh:board.wh!}}/>
       <Action task={{op:'stock',wh:board.wh!}} primary/>
     </div>
@@ -164,6 +167,10 @@ function Warehouse(p:Page) {
       </div>
       <aside className="stack" aria-label="Dispatch details">
         {selected && <TripCard key={selected.id} trip={selected} context={p}>
+          {!blocked({op:'release',trip:selected},board,now) && <div className="stack">
+            {!blocked({op:'pickup',trip:selected},board,now) && <Action task={{op:'pickup',trip:selected}} primary/>}
+            <Action task={{op:'release',trip:selected}}/>
+          </div>}
           {fresh && selected.state==='REVIEW' && <Read key={selected.version+':'+board.wh!.version}
             load={s=>api.candidates(selected.id,s)}>{data=><div className="suggestion">
               <div className="eyebrow">Next eligible request</div>
@@ -174,15 +181,7 @@ function Warehouse(p:Page) {
           <a className="primary" href="#activity">View trip activity <Icon name="arrow"/></a>
         </TripCard>}
         {fresh && waiting.length>0 && !board.paused && (!import.meta.env.DEV || !example || example==='waiting') &&
-          <section className="card pad stack"><h2>Allocation preview</h2>
-            <Read key={board.wh!.version+':'+Math.floor(now/30000)} load={s=>api.preview(s)}>{data=>
-              Date.parse(data.validUntil)<=now ? <Notice warn>Preview expired. Waiting for a fresh proposal.</Notice> :
-                <><p>Proposed in order · Valid until {time(data.validUntil)}</p>
-                  {data.winners.map(id=><strong key={id}>{orderName(id)}</strong>)}
-                  {!data.winners.length && <p>No eligible requests fit available stock.</p>}
-                  {data.skipped.map(item=><p key={item.orderId}>{orderName(item.orderId)} · {item.reason}</p>)}
-                  <b>{data.remainingAvailable} blankets left after allocation</b></>}
-            </Read></section>}
+          <Allocation key={board.wh!.version} board={board} api={api} now={now}/>}
         {!selected && <div className="card pad"><h2>Trip details</h2><p>Choose a matching trip to see the route and load.</p></div>}
       </aside>
     </div>
@@ -221,11 +220,17 @@ function Shelter(p:Page & {siteId:string}) {
   </div>
 }
 
-function Driver(p:Page) {
+function Driver(p:Page & {driverRef:string}) {
   const {active,eligible,slot} = volunteer(p.board,p.now)
+  const locked=useActionLock()
   return <div className="driver stack">
-    {active ? <TripCard trip={active} context={p}>
-      {!expired(active,p.now) && p.fresh && <TripDetails trip={active} api={p.api}/>}
+    {active ? <TripCard trip={active} context={{...p,fresh:p.fresh && !locked}}>
+      {!locked && active.state==='CLAIMED' && !expired(active,p.now) && !p.board.paused &&
+        <div className="task-info"><div className="eyebrow">Show at pickup</div>
+          <strong>Driver <code>{p.driverRef}</code> · Trip <code>{active.id}</code></strong>
+        </div>}
+      {!blocked({op:'unclaim',trip:active},p.board,p.now) && <Action task={{op:'unclaim',trip:active}}/>}
+      {!expired(active,p.now) && p.fresh && !locked && <TripDetails trip={active} api={p.api}/>}
     </TripCard> : <>
       {slot && <Notice>Trip {slot.id} · {slot.state}. No further handoff.</Notice>}
       {!slot && p.board.slotTripId && <Notice warn>Assignment unavailable. Refresh or contact dispatch.</Notice>}
@@ -236,6 +241,7 @@ function Driver(p:Page) {
           {t.estimatedKm!=null && <p>Estimated distance · {t.estimatedKm} km</p>}
           <strong>{t.quantity} blankets · By {time(t.receiveBy)}</strong>
           <p>Take only one load you can carry in full. Exact directions are private.</p>
+          <Action task={{op:'claim',trip:t}} primary/>
         </div>)}
         {!eligible.length && <Empty>No trips available right now.</Empty>}
       </section>

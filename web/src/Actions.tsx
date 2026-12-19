@@ -3,13 +3,16 @@ import type { Board } from '../../shared/contract'
 import type { Api } from './api'
 import { commandQueue, names, tooOld, type Intent, type Mutation, type Outcome } from './commands'
 import { blocked, inputTime, prepare, title, type Task } from './forms'
-import { time, type Me } from './model'
+import { deadline, remaining, time, type Me } from './model'
 import { Notice } from './ui'
 
-type Props = { api:Api; board:Board; me:Me; fresh:boolean; now:number; refresh:()=>void
+type Props = { api:Api; board:Board; me:Me; fresh:boolean; now:number; refreshed:number; refresh:()=>void
   practice?:(command:Mutation)=>void; children:ReactNode }
 
 const Controls=createContext<{open:(task:Task)=>void; disabled:boolean}>({open:()=>{},disabled:true})
+export function useActionLock() {
+  return useContext(Controls).disabled
+}
 export function Action({task,primary=false}:{task:Task;primary?:boolean}) {
   const {open,disabled}=useContext(Controls)
   return <button className={primary?'primary':''} disabled={disabled} onClick={()=>open(task)}>{title(task)}</button>
@@ -23,7 +26,7 @@ function storageFor(api:Api,me:Me) {
   } catch { return }
 }
 
-export function Actions({api,board,me,fresh,now,refresh,practice,children}:Props) {
+export function Actions({api,board,me,fresh,now,refreshed,refresh,practice,children}:Props) {
   const [storage]=useState(()=>storageFor(api,me))
   const [pending,setPending]=useState<Intent|undefined>(storage?.prior)
   const [outcome,setOutcome]=useState<Outcome>()
@@ -34,8 +37,7 @@ export function Actions({api,board,me,fresh,now,refresh,practice,children}:Props
   const request=useRef<AbortController | undefined>(undefined)
   const banner=useRef<HTMLDivElement>(null)
   useEffect(()=>()=>request.current?.abort(),[])
-  const sampled=Date.now()
-  const clock=()=>practice ? now : now+Math.max(0,Date.now()-sampled)
+  const clock=()=>practice ? now : Date.parse(board.serverTime)+Math.max(0,Date.now()-refreshed)
   const accessible=()=>fresh && !document.hidden && navigator.onLine &&
     (!!practice || clock()-Date.parse(board.serverTime)<=15000)
   const locked=!!pending || busy || !fresh || (!storage && !practice) || !!failure
@@ -48,6 +50,7 @@ export function Actions({api,board,me,fresh,now,refresh,practice,children}:Props
     const controller=new AbortController()
     request.current=controller
     sending(true)
+    ask(false)
     setOutcome(undefined)
     requestAnimationFrame(()=>banner.current?.focus())
     try {
@@ -107,7 +110,7 @@ function Receipt({outcome}:{outcome:Extract<Outcome,{kind:'confirmed'}>}) {
     <strong>{names[r.op as Mutation['op']]} confirmed · {r.resourceId}</strong>
     {r.tripIds && Object.entries(r.tripIds).map(([id,t])=><p key={id}>Request {id} → Trip {t}</p>)}
     <small>Event <code>{r.eventId}</code> · {time(r.serverTime)} IST</small>
-    {r.op==='stock' && <p>Check pending requests for a new allocation.</p>}
+    {r.op==='stock' && <p>Review waiting requests for a new allocation.</p>}
     {r.op==='pickup' && <p>Verify the refreshed trip and driver before handing over the load.</p>}
   </>
 }
@@ -145,6 +148,21 @@ function Editor({task,board,clock,accessible,submit,close,practice}:EditorProps)
         submit(review)
       } catch (e) {setError((e as Error).message)}
     }}>
+      {'trip' in task && <div className="task-info">
+        <strong>{task.trip.quantity} blankets · Trip {task.trip.id}</strong>
+        <p>{task.trip.originArea} → {task.trip.area} · By {time(task.trip.receiveBy)} IST</p>
+        {task.trip.state==='CLAIMED' && deadline(task.trip)>clock() &&
+          <p>Pickup hold · {remaining(deadline(task.trip)-clock())} left</p>}
+      </div>}
+      {task.op==='allocate' && <>
+        <Notice>Reserve these complete orders together in this order.
+          <strong>{remaining(task.until-clock())} left to approve</strong></Notice>
+        <ol className="winners">{task.preview.winners.map(id=>{
+          const o=task.orders.find(order=>order.id===id)
+          return <li key={id}>{o?.siteId} · {o?.quantity} blankets · Request {id}</li>
+        })}</ol>
+        <b>{task.preview.remainingAvailable} available after allocation</b>
+      </>}
       <div hidden={!!review}><Fields task={task}/></div>
       {review && <Summary command={review}/>}
       {review && task.op==='cancelOrder' && <Notice warn>Cancel all {task.order.quantity} blankets
@@ -165,7 +183,20 @@ function Fields({task}:{task:Task}) {
   const [urgent,setUrgent]=useState(order?.urgency==='URGENT')
   const [correction,setCorrection]=useState(false)
   const editing=task.op==='createOrder' || task.op==='editOrder'
+  if (task.op==='allocate') return null
+  if (task.op==='claim') return <div className="stack">
+    <p>Collect within 15 minutes or before the receiving cutoff, whichever is earlier. You can hold one trip at a time.</p>
+    <label className="capacity"><input name="capacity" type="checkbox" required/>
+      I can carry all {task.trip.quantity} blankets in one trip.</label>
+  </div>
+  if (task.op==='unclaim') return <Notice warn>Give up this trip before pickup. The blankets stay reserved for this shelter.</Notice>
+  if (task.op==='pickup') return <div className="stack">
+    <Notice>Read the label and the volunteer’s driver reference at the gate. Wait for confirmation before handing over the load.</Notice>
+    <label>Physical trip label<input required autoComplete="off" name="label" spellCheck={false} maxLength={64}/></label>
+    <label>Driver reference<input required autoComplete="off" name="driverRef" spellCheck={false} maxLength={64}/></label>
+  </div>
   return <div className="stack">
+    {task.op==='release' && <Notice warn>Void this trip and free any assigned driver. The request returns to the queue with its original waiting time.</Notice>}
     {task.op==='stock' && <>
       <p>{task.wh.onHand} on hand · {task.wh.reserved} reserved</p>
       <label>Entry type<select name="kind" onChange={e=>setCorrection(e.target.value==='CORRECTION')}>
@@ -195,10 +226,13 @@ function Fields({task}:{task:Task}) {
 
 function Summary({command:c}:{command:Mutation}) {
   return <dl className="summary">
+    <dt>Action</dt><dd>{names[c.op]}</dd>
     {'id' in c && <><dt>Record</dt><dd>{c.id}</dd></>}
     {c.op==='stock' && <><dt>{c.body.kind==='INTAKE'?'Intake':'Correction'}</dt><dd>{c.body.delta>0?'+':''}{c.body.delta} blankets</dd>
       <dt>Reference</dt><dd>{c.body.reference}</dd></>}
     {c.op==='pause' && <><dt>Dispatch</dt><dd>{c.body.paused?'Pause':'Resume'}</dd></>}
+    {c.op==='allocate' && <><dt>Requests</dt><dd>{c.body.winners.join(' → ')}</dd></>}
+    {c.op==='pickup' && <><dt>Label</dt><dd>{c.body.label}</dd><dt>Driver</dt><dd>{c.body.driverRef}</dd></>}
     {'quantity' in c.body && <><dt>Blankets</dt><dd>{c.body.quantity}</dd><dt>Priority</dt><dd>{c.body.urgency}</dd>
       <dt>Receive by</dt><dd>{time(c.body.receiveBy)} IST</dd></>}
     {'reason' in c.body && c.body.reason && <><dt>Reason</dt><dd>{c.body.reason}</dd></>}

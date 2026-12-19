@@ -1,11 +1,13 @@
-import type { Board, Order, Warehouse } from '../../shared/contract'
+import type { Board, Order, Warehouse, TripView, Preview } from '../../shared/contract'
 import type { Mutation, OrderFields } from './commands.ts'
-import { linkedTrip } from './model.ts'
+import { expired, linkedTrip } from './model.ts'
 
 export type Task =
   | {op:'stock'|'pause'; wh:Warehouse}
   | {op:'createOrder'}
   | {op:'editOrder'|'cancelOrder'; order:Order; tripVersion?:number}
+  | {op:'allocate'; preview:Preview; orders:Order[]; until:number}
+  | {op:'claim'|'unclaim'|'release'|'pickup'; trip:TripView}
 
 export function title(task:Task) {
   switch (task.op) {
@@ -14,6 +16,11 @@ export function title(task:Task) {
     case 'createOrder': return 'New request'
     case 'editOrder': return 'Edit request'
     case 'cancelOrder': return 'Cancel request'
+    case 'allocate': return 'Approve allocation'
+    case 'claim': return 'Claim trip'
+    case 'unclaim': return 'Give up claim'
+    case 'pickup': return 'Verify pickup'
+    case 'release': return 'Release reservation'
   }
 }
 
@@ -23,9 +30,46 @@ export function canCancel(order:Order,board:Board) {
   return order.status==='ASSIGNED' && !!trip && ['RESERVED','CLAIMED'].includes(trip.state)
 }
 
+export function proposal(preview:Preview,board:Board,now:number):Extract<Task,{op:'allocate'}> {
+  const orders=board.orders.filter(o=>o.status==='WAITING' && Date.parse(o.receiveBy)>now)
+  const until=Math.min(Date.parse(preview.validUntil), now+30000, ...orders.map(o=>Date.parse(o.receiveBy)))
+  return {op:'allocate',preview,orders,until}
+}
+
 // A modal retains the snapshot the user opened. Never substitute a newer version on submit.
 export function blocked(task:Task,board:Board,now:number):string|undefined {
   const changed='This record changed. Close and review the latest details.'
+  if (task.op==='allocate') {
+    const {preview,orders,until}=task
+    if (!(now<until)) return 'Preview expired. Request a new proposal.'
+    if (board.paused || board.role!=='WAREHOUSE' || preview.expectedVersion!==board.wh?.version)
+      return 'Stock or demand changed. Review a new proposal.'
+    const ids=new Set(preview.winners)
+    if (!ids.size) return 'No complete orders fit the available stock.'
+    if (ids.size>20 || ids.size!==preview.winners.length || preview.winners.some(id=>{
+      const order=orders.find(o=>o.id===id)
+      return !order || !board.wh?.waitingIds.includes(id) ||
+        !board.orders.some(o=>o.id===id && o.status==='WAITING' && o.version===order.version &&
+          o.quantity===order.quantity && Date.parse(o.receiveBy)>now)
+    })) return 'The proposal no longer matches the waiting requests. Refresh the board.'
+    return
+  }
+  if ('trip' in task) {
+    const t=board.trips.find(item=>item.id===task.trip.id)
+    if (!t || t.version!==task.trip.version || t.state!==task.trip.state || t.quantity!==task.trip.quantity)
+      return task.op==='claim' ? 'Trip no longer available. Check your refreshed list.' : changed
+    if (Date.parse(t.receiveBy)<=now) return 'The receiving window closed. Check the latest trip.'
+    if (task.op==='release')
+      return board.role==='WAREHOUSE' && ['RESERVED','CLAIMED'].includes(t.state) ? undefined : changed
+    if (expired(t,now)) return 'Hold expired. Do not hand over this load.'
+    if (task.op==='unclaim') return board.role==='VOLUNTEER' && board.slotTripId===t.id &&
+      t.state==='CLAIMED' ? undefined : changed
+    if (board.paused) return 'Dispatch paused. No claims or pickups.'
+    if (task.op==='claim') return board.role==='VOLUNTEER' && t.state==='RESERVED' && !board.slotTripId ?
+      undefined : 'Already claimed. Check your active trip.'
+    return board.role==='WAREHOUSE' && t.state==='CLAIMED' && t.driverRef && t.driverRef===task.trip.driverRef ?
+      undefined : changed
+  }
   if ('wh' in task)
     return board.role==='WAREHOUSE' && board.wh?.version===task.wh.version ? undefined : changed
   if (board.role!=='SHELTER') return changed
@@ -98,6 +142,24 @@ export function prepare(task:Task,data:FormData,now:number):Mutation {
         expectedVersion:task.order.version,reason:reason(data),
         ...(task.tripVersion!==undefined && {expectedTripVersion:task.tripVersion}),
       }}
+    case 'allocate': {
+      const {expectedVersion,winners,validUntil}=task.preview
+      if (!winners.length || !(now<task.until)) throw Error('Review a fresh allocation.')
+      return {op:'allocate',body:{expectedVersion,winners:[...winners],validUntil}}
+    }
+    case 'claim':
+    case 'unclaim':
+      if (task.op==='claim' && !data.has('capacity')) throw Error('Confirm you can carry the entire load.')
+      return {op:task.op,id:task.trip.id,body:{expectedVersion:task.trip.version}}
+    case 'release':
+      return {op:'release',id:task.trip.id,body:{expectedVersion:task.trip.version,reason:reason(data)}}
+    case 'pickup': {
+      const label=String(data.get('label') ?? '')
+      const driverRef=String(data.get('driverRef') ?? '')
+      if (label!==task.trip.id) throw Error('Trip label mismatch. Check the physical label.')
+      if (!driverRef || driverRef!==task.trip.driverRef) throw Error('Driver mismatch. Do not hand over the load.')
+      return {op:'pickup',id:task.trip.id,body:{expectedVersion:task.trip.version,label,driverRef}}
+    }
     default: throw Error('Unknown action '+op)
   }
 }
