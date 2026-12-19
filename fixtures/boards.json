@@ -1,0 +1,454 @@
+{
+  "waiting": {
+    "serverTime": "2026-12-19T12:02:00Z",
+    "role": "WAREHOUSE",
+    "paused": false,
+    "wh": {
+      "version": 1,
+      "onHand": 20,
+      "reserved": 0,
+      "out": 0,
+      "delivered": 0,
+      "paused": false,
+      "net": 20,
+      "waitingIds": [
+        "R",
+        "N"
+      ]
+    },
+    "orders": [
+      {
+        "id": "R",
+        "siteId": "RIVER",
+        "quantity": 20,
+        "urgency": "STANDARD",
+        "queuedAt": "2026-12-19T12:00:00Z",
+        "receiveBy": "2026-12-19T16:30:00Z",
+        "status": "WAITING",
+        "version": 1
+      },
+      {
+        "id": "N",
+        "siteId": "NORTH",
+        "quantity": 20,
+        "urgency": "URGENT",
+        "reason": "No spare bedding tonight",
+        "queuedAt": "2026-12-19T12:01:00Z",
+        "receiveBy": "2026-12-19T16:30:00Z",
+        "status": "WAITING",
+        "version": 1
+      }
+    ],
+    "trips": []
+  },
+  "reserved": {
+    "serverTime": "2026-12-19T12:02:15Z",
+    "role": "WAREHOUSE",
+    "paused": false,
+    "wh": {
+      "version": 2,
+      "onHand": 20,
+      "reserved": 20,
+      "out": 0,
+      "delivered": 0,
+      "paused": false,
+      "net": 20,
+      "waitingIds": [
+        "R"
+      ]
+    },
+    "orders": [
+      {
+        "id": "R",
+        "siteId": "RIVER",
+        "quantity": 20,
+        "urgency": "STANDARD",
+        "queuedAt": "2026-12-19T12:00:00Z",
+        "receiveBy": "2026-12-19T16:30:00Z",
+        "status": "WAITING",
+        "version": 1
+      },
+      {
+        "id": "N",
+        "siteId": "NORTH",
+        "quantity": 20,
+        "urgency": "URGENT",
+        "reason": "No spare bedding tonight",
+        "queuedAt": "2026-12-19T12:01:00Z",
+        "receiveBy": "2026-12-19T16:30:00Z",
+        "status": "ASSIGNED",
+        "version": 2,
+        "tripId": "BR-101"
+      }
+    ],
+    "trips": [
+      {
+        "id": "BR-101",
+        "orderId": "N",
+        "destinationId": "NORTH",
+        "quantity": 20,
+        "originName": "Central Warehouse",
+        "originArea": "Sector 1",
+        "state": "RESERVED",
+        "version": 1,
+        "routeRevision": 1,
+        "ackRouteRevision": 0,
+        "receiveBy": "2026-12-19T16:30:00Z",
+        "destinationName": "North Shelter",
+        "area": "Sector 2"
+      }
+    ]
+  },
+  "claimed": {
+    "serverTime": "2026-12-19T12:04:00Z",
+    "role": "WAREHOUSE",
+    "paused": false,
+    "wh": {
+      "version": 2,
+      "onHand": 20,
+      "reserved": 20,
+      "out": 0,
+      "delivered": 0,
+      "paused": false,
+      "net": 20,
+      "waitingIds": [
+        "R"
+      ]
+    },
+    "orders": [
+      {
+        "id": "R",
+        "siteId": "RIVER",
+        "quantity": 20,
+        "urgency": "STANDARD",
+        "queuedAt": "2026-12-19T12:00:00Z",
+        "receiveBy": "2026-12-19T16:30:00Z",
+        "status": "WAITING",
+        "version": 1
+      },
+      {
+        "id": "N",
+        "siteId": "NORTH",
+        "quantity": 20,
+        "urgency": "URGENT",
+        "reason": "No spare bedding tonight",
+        "queuedAt": "2026-12-19T12:01:00Z",
+        "receiveBy": "2026-12-19T16:30:00Z",
+        "status": "ASSIGNED",
+        "version": 2,
+        "tripId": "BR-101"
+      }
+    ],
+    "trips": [
+      {
+        "id": "BR-101",
+        "orderId": "N",
+        "destinationId": "NORTH",
+        "quantity": 20,
+        "originName": "Central Warehouse",
+        "originArea": "Sector 1",
+        "state": "CLAIMED",
+        "version": 2,
+        "routeRevision": 1,
+        "ackRouteRevision": 0,
+        "receiveBy": "2026-12-19T16:30:00Z",
+        "destinationName": "North Shelter",
+        "area": "Sector 2",
+        "expiresAt": "2026-12-19T12:19:00Z",
+        "driverRef": "V01"
+      }
+    ]
+  },
+  "picked": {
+    "serverTime": "2026-12-19T12:05:00Z",
+    "role": "WAREHOUSE",
+    "paused": false,
+    "wh": {
+      "version": 3,
+      "onHand": 0,
+      "reserved": 0,
+      "out": 20,
+      "delivered": 0,
+      "paused": false,
+      "net": 20,
+      "waitingIds": [
+        "R"
+      ]
+    },
+    "orders": [
+      {
+        "id": "R",
+        "siteId": "RIVER",
+        "quantity": 20,
+        "urgency": "STANDARD",
+        "queuedAt": "2026-12-19T12:00:00Z",
+        "receiveBy": "2026-12-19T16:30:00Z",
+        "status": "WAITING",
+        "version": 1
+      },
+      {
+        "id": "N",
+        "siteId": "NORTH",
+        "quantity": 20,
+        "urgency": "URGENT",
+        "reason": "No spare bedding tonight",
+        "queuedAt": "2026-12-19T12:01:00Z",
+        "receiveBy": "2026-12-19T16:30:00Z",
+        "status": "ASSIGNED",
+        "version": 2,
+        "tripId": "BR-101"
+      }
+    ],
+    "trips": [
+      {
+        "id": "BR-101",
+        "orderId": "N",
+        "destinationId": "NORTH",
+        "quantity": 20,
+        "originName": "Central Warehouse",
+        "originArea": "Sector 1",
+        "state": "IN_TRANSIT",
+        "version": 3,
+        "routeRevision": 1,
+        "ackRouteRevision": 1,
+        "receiveBy": "2026-12-19T16:30:00Z",
+        "destinationName": "North Shelter",
+        "area": "Sector 2",
+        "driverRef": "V01"
+      }
+    ]
+  },
+  "review": {
+    "serverTime": "2026-12-19T12:06:00Z",
+    "role": "WAREHOUSE",
+    "paused": false,
+    "wh": {
+      "version": 3,
+      "onHand": 0,
+      "reserved": 0,
+      "out": 20,
+      "delivered": 0,
+      "paused": false,
+      "net": 20,
+      "waitingIds": [
+        "R"
+      ]
+    },
+    "orders": [
+      {
+        "id": "R",
+        "siteId": "RIVER",
+        "quantity": 20,
+        "urgency": "STANDARD",
+        "queuedAt": "2026-12-19T12:00:00Z",
+        "receiveBy": "2026-12-19T16:30:00Z",
+        "status": "WAITING",
+        "version": 1
+      },
+      {
+        "id": "N",
+        "siteId": "NORTH",
+        "quantity": 20,
+        "urgency": "URGENT",
+        "reason": "No spare bedding tonight",
+        "queuedAt": "2026-12-19T12:01:00Z",
+        "receiveBy": "2026-12-19T16:30:00Z",
+        "status": "ASSIGNED",
+        "version": 2,
+        "tripId": "BR-101"
+      }
+    ],
+    "trips": [
+      {
+        "id": "BR-101",
+        "orderId": "N",
+        "destinationId": "NORTH",
+        "quantity": 20,
+        "originName": "Central Warehouse",
+        "originArea": "Sector 1",
+        "state": "REVIEW",
+        "version": 4,
+        "routeRevision": 1,
+        "ackRouteRevision": 1,
+        "receiveBy": "2026-12-19T16:30:00Z",
+        "destinationName": "North Shelter",
+        "area": "Sector 2",
+        "driverRef": "V01",
+        "issue": "Another donor covered this request"
+      }
+    ]
+  },
+  "rerouted": {
+    "serverTime": "2026-12-19T12:07:00Z",
+    "role": "WAREHOUSE",
+    "paused": false,
+    "wh": {
+      "version": 4,
+      "onHand": 0,
+      "reserved": 0,
+      "out": 20,
+      "delivered": 0,
+      "paused": false,
+      "net": 20,
+      "waitingIds": []
+    },
+    "orders": [
+      {
+        "id": "R",
+        "siteId": "RIVER",
+        "quantity": 20,
+        "urgency": "STANDARD",
+        "queuedAt": "2026-12-19T12:00:00Z",
+        "receiveBy": "2026-12-19T16:30:00Z",
+        "status": "ASSIGNED",
+        "version": 2,
+        "tripId": "BR-101"
+      },
+      {
+        "id": "N",
+        "siteId": "NORTH",
+        "quantity": 20,
+        "urgency": "URGENT",
+        "reason": "No spare bedding tonight",
+        "queuedAt": "2026-12-19T12:01:00Z",
+        "receiveBy": "2026-12-19T16:30:00Z",
+        "status": "CANCELED",
+        "version": 3,
+        "tripId": "BR-101"
+      }
+    ],
+    "trips": [
+      {
+        "id": "BR-101",
+        "orderId": "R",
+        "destinationId": "RIVER",
+        "quantity": 20,
+        "originName": "Central Warehouse",
+        "originArea": "Sector 1",
+        "state": "IN_TRANSIT",
+        "version": 5,
+        "routeRevision": 2,
+        "ackRouteRevision": 1,
+        "receiveBy": "2026-12-19T16:30:00Z",
+        "destinationName": "River Shelter",
+        "area": "Sector 4",
+        "driverRef": "V01"
+      }
+    ]
+  },
+  "acknowledged": {
+    "serverTime": "2026-12-19T12:08:00Z",
+    "role": "WAREHOUSE",
+    "paused": false,
+    "wh": {
+      "version": 4,
+      "onHand": 0,
+      "reserved": 0,
+      "out": 20,
+      "delivered": 0,
+      "paused": false,
+      "net": 20,
+      "waitingIds": []
+    },
+    "orders": [
+      {
+        "id": "R",
+        "siteId": "RIVER",
+        "quantity": 20,
+        "urgency": "STANDARD",
+        "queuedAt": "2026-12-19T12:00:00Z",
+        "receiveBy": "2026-12-19T16:30:00Z",
+        "status": "ASSIGNED",
+        "version": 2,
+        "tripId": "BR-101"
+      },
+      {
+        "id": "N",
+        "siteId": "NORTH",
+        "quantity": 20,
+        "urgency": "URGENT",
+        "reason": "No spare bedding tonight",
+        "queuedAt": "2026-12-19T12:01:00Z",
+        "receiveBy": "2026-12-19T16:30:00Z",
+        "status": "CANCELED",
+        "version": 3,
+        "tripId": "BR-101"
+      }
+    ],
+    "trips": [
+      {
+        "id": "BR-101",
+        "orderId": "R",
+        "destinationId": "RIVER",
+        "quantity": 20,
+        "originName": "Central Warehouse",
+        "originArea": "Sector 1",
+        "state": "IN_TRANSIT",
+        "version": 6,
+        "routeRevision": 2,
+        "ackRouteRevision": 2,
+        "receiveBy": "2026-12-19T16:30:00Z",
+        "destinationName": "River Shelter",
+        "area": "Sector 4",
+        "driverRef": "V01"
+      }
+    ]
+  },
+  "delivered": {
+    "serverTime": "2026-12-19T12:09:00Z",
+    "role": "WAREHOUSE",
+    "paused": false,
+    "wh": {
+      "version": 5,
+      "onHand": 0,
+      "reserved": 0,
+      "out": 0,
+      "delivered": 20,
+      "paused": false,
+      "net": 20,
+      "waitingIds": []
+    },
+    "orders": [
+      {
+        "id": "R",
+        "siteId": "RIVER",
+        "quantity": 20,
+        "urgency": "STANDARD",
+        "queuedAt": "2026-12-19T12:00:00Z",
+        "receiveBy": "2026-12-19T16:30:00Z",
+        "status": "DELIVERED",
+        "version": 3,
+        "tripId": "BR-101"
+      },
+      {
+        "id": "N",
+        "siteId": "NORTH",
+        "quantity": 20,
+        "urgency": "URGENT",
+        "reason": "No spare bedding tonight",
+        "queuedAt": "2026-12-19T12:01:00Z",
+        "receiveBy": "2026-12-19T16:30:00Z",
+        "status": "CANCELED",
+        "version": 3,
+        "tripId": "BR-101"
+      }
+    ],
+    "trips": [
+      {
+        "id": "BR-101",
+        "orderId": "R",
+        "destinationId": "RIVER",
+        "quantity": 20,
+        "originName": "Central Warehouse",
+        "originArea": "Sector 1",
+        "state": "DELIVERED",
+        "version": 7,
+        "routeRevision": 2,
+        "ackRouteRevision": 2,
+        "receiveBy": "2026-12-19T16:30:00Z",
+        "destinationName": "River Shelter",
+        "area": "Sector 4"
+      }
+    ]
+  }
+}

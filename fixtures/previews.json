@@ -1,0 +1,22 @@
+{
+  "waiting": {
+    "expectedVersion": 1,
+    "validUntil": "2026-12-19T12:02:30Z",
+    "winners": [
+      "N"
+    ],
+    "skipped": [
+      {
+        "orderId": "R",
+        "reason": "Only 0 available after North"
+      }
+    ],
+    "remainingAvailable": 0
+  },
+  "review": {
+    "queueVersion": 3,
+    "orderIds": [
+      "R"
+    ]
+  }
+}

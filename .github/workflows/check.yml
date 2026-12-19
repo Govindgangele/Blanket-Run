@@ -1,0 +1,28 @@
+name: Blanket Run checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check contract and reference data
+        run: node tools/check.mjs
+      - name: Check all implemented packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          for part in domain api web infra qa; do
+            if test -f "$part/package.json"; then
+              test -f "$part/package-lock.json"
+              npm --prefix "$part" ci
+              npm --prefix "$part" test
+              npm --prefix "$part" run build
+            else
+              echo "::notice::$part is pending. This workflow is not a release certificate."
+            fi
+          done
