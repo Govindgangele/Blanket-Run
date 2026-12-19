@@ -3,3 +3,51 @@
 React web client and role UX. Use VITE_API_URL as the API origin and append /api exactly once. Generate dist/.
 
 Own the package manifest, lockfile, build and test commands in this directory. Read the shared contract before implementation. Never commit secrets.
+
+## Stage 1 · read-only Field Ledger
+
+Use Node 24 as in CI. From the repository root, run the following commands.
+
+```sh
+node tools/check.mjs
+npm --prefix=web ci
+npm --prefix=web test
+npm --prefix=web run build
+```
+
+For local review, start the mock and the dev server in separate terminals.
+
+```sh
+npm --prefix=web run mock
+npm --prefix=web run dev -- --host 127.0.0.1
+```
+
+Open the loopback address Vite prints, normally http://127.0.0.1:5173/. Leave all three VITE settings unset to see the synthetic account and scene selectors. Keep both servers on loopback. The server at port 4100 only supports selected reads. Scene time is fixed, refreshing reloads a snapshot, and switching users resets local selection. No reservation, movement of stock, acknowledgment or receipt can be submitted. The mock has no events. Warehouse history uses the real events endpoint only when configured.
+
+### Review walkthrough
+
+1. Start with Warehouse and Needs review. Find BR-101 by shelter, driver or ID. Check the 20 blankets out, issue, driver, revision and next candidate. Search for a missing ID, clear filters using Enter and open a request. The incoming filter covers physical returns. New donations will be stock entries.
+2. Switch to Waiting for the allocation preview. The server supplies the proposed list and reasons. Site IDs are shown where no authorized trip supplies a shelter name.
+3. On Volunteer 01 compare Reserved, Claimed, Picked up, Needs review, Rerouted and Acknowledged. Verify the change from coarse areas to pickup, the stop instruction and the return of directions only after acknowledgment. Check Volunteer 02 has no access to the holder's trip.
+4. On Rerouted compare North Shelter and River Shelter. North has a canceled request without a trip link. River has the incoming trip. Check Delivered, then use the keyboard at 360px and 1366px. Stop the mock, refresh, check the warning and hidden directions, restart it and refresh.
+
+### Deployment configuration for D
+
+Use the public settings in .env.example at build time. Set VITE_API_URL to the HTTPS origin without /api or a stage path. Supply the invited user pool and public client IDs. Production without configuration shows a setup message. Do not put credentials or client secrets in a Vite variable. Serve only dist/. The hash selects a section, never a role. Membership comes from /me and the API must enforce permissions on every request. Access tokens travel only in the Authorization header to the configured origin. Cognito storage is scoped to the browser tab. No service worker or persistent board cache is used.
+
+Live reads poll after 10 seconds or 5 seconds with open trips. Focus, reconnect and manual refresh recheck membership and the board. Failures, offline state or age over 15 seconds block directions. Times display in India Standard Time. Stage 1 supports sign-in and a first-login password change. Confirm any other required challenges with D.
+
+### Direct dependencies and credits
+
+Package versions are from package-lock.json. All packages and fonts are unmodified. Transitive versions, registry URLs and integrity values are in the lockfile.
+
+| Package | Version | License |
+| --- | --- | --- |
+| [react](https://www.npmjs.com/package/react) and [react-dom](https://www.npmjs.com/package/react-dom) | 19.3.1 | MIT |
+| [aws-amplify](https://www.npmjs.com/package/aws-amplify) | 6.22.3 | Apache-2.0 |
+| [vite](https://www.npmjs.com/package/vite) | 8.4.4 | MIT |
+| [typescript](https://www.npmjs.com/package/typescript) | 5.9.3 | Apache-2.0 |
+| [@types/react](https://www.npmjs.com/package/@types/react) | 19.3.4 | MIT |
+| [@types/react-dom](https://www.npmjs.com/package/@types/react-dom) | 19.3.0 | MIT |
+
+[IBM Plex Sans](https://fonts.google.com/specimen/IBM+Plex+Sans) and [IBM Plex Mono](https://fonts.google.com/specimen/IBM+Plex+Mono) are local Latin WOFF2 assets under SIL OFL 1.1. See public/fonts for both notices. The original winter illustration and line icons were adapted from the approved Field Ledger study. The app has no runtime dependency on the study.
