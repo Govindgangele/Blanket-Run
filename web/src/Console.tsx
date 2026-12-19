@@ -5,15 +5,19 @@ import { expired, filters, findTrips, linkedTrip, time, volunteer, type Filter }
 import { useBoard } from './useBoard'
 import { Brand, Empty, Icon, Notice, Status, TripCard, type Context } from './ui'
 import { History, OrderDetails, Read, TripDetails } from './Reads'
+import { Action, Actions } from './Actions'
+import { canCancel } from './forms'
+import type { Mutation } from './commands'
 
 type Page = Context & {api:Api; example?:string}
 const titles = {WAREHOUSE:'Dispatch board',VOLUNTEER:'My trip',SHELTER:'My requests'}
 const homes = {WAREHOUSE:'dispatch',VOLUNTEER:'volunteer',SHELTER:'shelter'}
 
-export function Console({api,example,controls,logout}:{
+export function Console({api,example,controls,logout,practice,feedback}:{
   api:Api; example?:string; controls?:ReactNode; logout?:()=>void
+  practice?:(command:Mutation)=>void; feedback?:ReactNode
 }) {
-  const {snapshot,busy,error,age,fresh,now,refresh,lost,dismiss} = useBoard(api,!!example)
+  const {snapshot,busy,error,age,fresh,now,refresh,lost,dismiss,offers,clearOffers} = useBoard(api,!!example)
   const role = snapshot?.me.role
   const [section,setSection] = useState(location.hash.slice(1))
   const links = role==='WAREHOUSE' ? ['Dispatch','Trips','Requests','Inventory','Activity'] : []
@@ -48,22 +52,27 @@ export function Console({api,example,controls,logout}:{
         <div><div className="eyebrow">{role?.toLowerCase() || 'Operations'}{snapshot?.me.siteId && ' / '+snapshot.me.siteId}</div>
           <h1>{role?titles[role]:'Blanket Run'}</h1></div>
         <div className="sync">
-          <span className={fresh?'ok':''}>{fresh?(import.meta.env.DEV && example?'Sample snapshot':'Updated '+Math.floor(age/1000)+'s ago'):busy?'Refreshing…':'Out of date'} · IST</span>
+          <span className={fresh?'ok':''}>{fresh?(import.meta.env.DEV && example && board?'Sample · '+time(board.serverTime):'Updated '+Math.floor(age/1000)+'s ago'):busy?'Refreshing…':'Out of date'} · IST</span>
           <button onClick={refresh} disabled={busy} aria-label="Refresh board"><Icon name="refresh"/>Refresh</button>
         </div>
       </div>
       {!board && !error && <p role="status">Loading your board…</p>}
-      {(error || (board && !fresh)) && <div role="alert"><Notice warn>{error || 'Data is over 15 seconds old.'}
+      {(error || (board && !fresh)) && <div role="alert"><Notice warn>{error || (age>15000?'Data is over 15 seconds old.':'Checking the latest board…')}
+        {board && ' Last synced '+Math.floor(age/1000)+'s ago.'}
         {import.meta.env.DEV && example && !board && ' Start npm --prefix web run mock and refresh.'}
         {board && ' Stop handoffs until refreshed.'}</Notice></div>}
       {board?.paused && <Notice warn>Dispatch paused. No new allocations, claims or pickups. Loads already out still need a resolution.</Notice>}
       {lost && role==='VOLUNTEER' && <Notice warn>Your previous assignment is no longer active. Check with dispatch before continuing.
         <button onClick={dismiss}>Dismiss</button></Notice>}
-      {context && snapshot && <div key={snapshot.me.actorRef}>
+      {offers.length>0 && role==='VOLUNTEER' && fresh && <Notice>New trips available · {offers.join(', ')}
+        <button className="plain" onClick={clearOffers}>Dismiss</button></Notice>}
+      {feedback}
+      {context && snapshot && <Actions key={[role,snapshot.me.actorRef,snapshot.me.siteId].join(':')}
+        {...context} me={snapshot.me} refresh={refresh} practice={practice}>
         {role==='WAREHOUSE' && <Warehouse {...context}/>}
         {role==='SHELTER' && <Shelter {...context} siteId={snapshot.me.siteId!}/>}
         {role==='VOLUNTEER' && <Driver {...context}/>}
-      </div>}
+      </Actions>}
     </main>
   </>
 }
@@ -124,6 +133,10 @@ function Warehouse(p:Page) {
   }
   return <>
     <Ledger board={board}/>
+    <div className="toolbar">
+      <Action task={{op:'pause',wh:board.wh!}}/>
+      <Action task={{op:'stock',wh:board.wh!}} primary/>
+    </div>
     <div className="columns">
       <div className="stack">
         <section className="card" id="trips">
@@ -196,6 +209,13 @@ function Shelter(p:Page & {siteId:string}) {
       <h2 className="pad">{i?'Request history':'Current request'}</h2>
       {group.map(o=><RequestRow key={o.id} order={o} context={p}/>)}
       {!group.length && <Empty>{i?'No past requests.':'No open request for this shelter.'}</Empty>}
+      {i===0 && <div className="pad buttons">
+        {!open.length && <Action task={{op:'createOrder'}} primary/>}
+        {open[0]?.status==='WAITING' && Date.parse(open[0].receiveBy)>p.now &&
+          <Action task={{op:'editOrder',order:open[0]}} primary/>}
+        {open[0] && canCancel(open[0],p.board) && Date.parse(open[0].receiveBy)>p.now &&
+          <Action task={{op:'cancelOrder',order:open[0],tripVersion:trip?.version}}/>}
+      </div>}
     </section>)}</div>
     {trip && <TripCard trip={trip} context={p}><TripDetails trip={trip} api={p.api}/></TripCard>}
   </div>
@@ -213,6 +233,7 @@ function Driver(p:Page) {
         {eligible.map(t=><div className="pad stack offer" key={t.id}>
           <div className="row"><code>{t.id}</code><Status state={t.state}/></div>
           <h3>{t.originArea} → {t.area}</h3>
+          {t.estimatedKm!=null && <p>Estimated distance · {t.estimatedKm} km</p>}
           <strong>{t.quantity} blankets · By {time(t.receiveBy)}</strong>
           <p>Take only one load you can carry in full. Exact directions are private.</p>
         </div>)}

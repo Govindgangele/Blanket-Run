@@ -95,6 +95,26 @@ dd{text-align:right}
 .gate .brand svg{color:var(--teal)}
 form{margin-top:20px}
 form input{margin-top:6px}
+.toolbar,.buttons{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.toolbar{justify-content:flex-end;margin-bottom:20px}
+.toolbar .primary{width:auto}
+.buttons button{flex:1 1 auto;width:auto}
+.feedback{margin-bottom:18px}
+.feedback .notice>div{flex:1}
+.feedback p{margin:6px 0}
+dialog{background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:15px;padding:20px;width:min(455px,94vw);max-height:92dvh;box-shadow:0 20px 64px #103f3c26}
+dialog::backdrop{background:#082d2b90}
+dialog h2{font-size:23px;outline:none}
+dialog .row button{width:44px;font-size:22px;padding:0;flex:none}
+dialog label{display:block;font-size:14px;font-weight:600}
+dialog select,textarea{display:block;width:100%;margin-top:6px;font:inherit;font-weight:400;font-size:16px;color:var(--ink)}
+textarea{resize:vertical;border:1px solid #c6d2cd;border-radius:8px;padding:10px;background:var(--paper)}
+textarea:focus-visible{outline:3px solid #cc7a12;outline-offset:2px}
+dialog input{font-weight:400;min-width:0}
+.summary{background:#f3f6f1;padding:16px;border-radius:10px;grid-template-columns:auto minmax(0,1fr);font-size:14px}
+.summary dd{color:var(--dark)}
+.feedback .summary{margin:12px 0}
+.feedback .primary{max-width:300px}
 @media(min-width:540px){
   .wrap{width:min(92%,1220px)}
   .heading{margin-bottom:22px}

@@ -4,7 +4,7 @@ React web client and role UX. Use VITE_API_URL as the API origin and append /api
 
 Own the package manifest, lockfile, build and test commands in this directory. Read the shared contract before implementation. Never commit secrets.
 
-## Stage 1 · read-only Field Ledger
+## Field Ledger
 
 Use Node 24 as in CI. From the repository root, run the following commands.
 
@@ -22,7 +22,13 @@ npm --prefix=web run mock
 npm --prefix=web run dev -- --host 127.0.0.1
 ```
 
-Open the loopback address Vite prints, normally http://127.0.0.1:5173/. Leave all three VITE settings unset to see the synthetic account and scene selectors. Keep both servers on loopback. The server at port 4100 only supports selected reads. Scene time is fixed, refreshing reloads a snapshot, and switching users resets local selection. No reservation, movement of stock, acknowledgment or receipt can be submitted. The mock has no events. Warehouse history uses the real events endpoint only when configured.
+Open the loopback address Vite prints, normally http://127.0.0.1:5173/. Leave all three VITE settings unset to see the synthetic account and scene selectors. Keep both servers on loopback. The server at port 4100 only supports selected reads. Scene time is fixed, refreshing reloads a snapshot, and switching users resets local selection. Practice confirmations validate the forms locally without sending a write. The mock has no events. Warehouse history uses the real events endpoint only when configured.
+
+### Saving changes
+
+Configured sessions can record intake, enter signed corrections, pause or resume dispatch, and create, edit or cancel eligible shelter requests. Review all quantities, references and cutoff times before confirming. Do not include personal data in reasons.
+
+The browser saves one unresolved action in tab storage before sending, scoped to the API, signed-in subject, role, site and actor. This includes the request body and key, without directions or an access token. A dropped response does not indicate failure. Keep the tab open, reconnect, sign in again if needed, then use **Retry same request**. This can execute the original command if it never arrived. Never submit a replacement while the outcome is uncertain. Tab closure or clearing site data can lose local recovery. Verify against dispatch records in that case, on a key conflict, or after the seven-day replay limit.
 
 ### Review walkthrough
 

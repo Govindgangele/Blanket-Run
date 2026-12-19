@@ -4,7 +4,7 @@ import type { Api } from './api'
 import type { Me } from './model'
 import { closed } from './model'
 
-type Snapshot = { board: Board; me: Me; refreshed: number }
+type Snapshot = { board: Board; me: Me; refreshed: number; generation:number }
 export function useBoard(api: Api, simulated: boolean) {
   const [snapshot,setSnapshot] = useState<Snapshot>()
   const [error,setError] = useState('')
@@ -13,6 +13,8 @@ export function useBoard(api: Api, simulated: boolean) {
   const [attempt,retry] = useState(0)
   const [lost,setLost] = useState(false)
   const lastSlot = useRef<string | undefined>(undefined)
+  const [offers,setOffers] = useState<string[]>([])
+  const lastOffers = useRef<string[] | undefined>(undefined)
   useEffect(() => {
     const clock = setInterval(() => setTick(Date.now()),1000)
     return () => clearInterval(clock)
@@ -52,7 +54,12 @@ export function useBoard(api: Api, simulated: boolean) {
         if (board.trips.some(t => !closed(t))) delay = 5000
         if (lastSlot.current && lastSlot.current !== board.slotTripId) setLost(true)
         lastSlot.current = board.slotTripId
-        setSnapshot({me,board,refreshed:Date.now()})
+        const ids=board.role==='VOLUNTEER' && !board.paused && !board.slotTripId ?
+          board.trips.filter(t=>t.state==='RESERVED' && Date.parse(t.receiveBy)>Date.parse(board.serverTime)).map(t=>t.id) : []
+        const previous=lastOffers.current
+        if (previous) setOffers(current=>ids.filter(id=>!previous.includes(id) || current.includes(id)))
+        lastOffers.current=ids
+        setSnapshot({me,board,refreshed:Date.now(),generation:attempt})
         setTick(Date.now())
         setError('')
       } catch (err) {
@@ -75,7 +82,8 @@ export function useBoard(api: Api, simulated: boolean) {
     }
   }, [api,attempt])
   const age = snapshot ? Math.max(0,tick-snapshot.refreshed) : Infinity
-  const fresh = !!snapshot && !error && age <= 15000 && navigator.onLine && !document.hidden
+  const fresh = snapshot?.generation===attempt && !error && age <= 15000 && navigator.onLine && !document.hidden
   const now = snapshot ? Date.parse(snapshot.board.serverTime) + (simulated ? 0 : age) : tick
-  return {snapshot,busy,error,now,age,fresh,refresh:() => retry(n=>n+1),lost,dismiss:()=>setLost(false)}
+  return {snapshot,busy,error,now,age,fresh,refresh:() => retry(n=>n+1),lost,dismiss:()=>setLost(false),
+    offers,clearOffers:()=>setOffers([])}
 }
