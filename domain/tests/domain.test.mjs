@@ -8,6 +8,14 @@ const examples = JSON.parse(readFileSync(new URL("../../fixtures/previews.json",
 const NOW = boards.waiting.serverTime;
 const DEADLINE = boards.waiting.orders[0].receiveBy;
 const LABEL = "BR-101";
+const FRACTIONAL_NOW = "2026-12-20T12:00:00.123Z";
+const deadlineCases = [
+  ["2026-12-20T12:00:00.124Z", true],
+  ["2026-12-20T12:00:00.1235Z", true],
+  ["2026-12-20T12:00:00.1230Z", false],
+  ["2026-12-20T12:00:00.123Z", false],
+  ["2026-12-20T12:00:00.122Z", false],
+];
 
 const warehouse = { sub: "warehouse", role: "WAREHOUSE", version: 1, enabled: true };
 const north = { sub: "north", siteId: "NORTH", role: "SHELTER", version: 1, enabled: true };
@@ -172,9 +180,11 @@ test("ranking uses cutoff, queue time and binary ID, including submillisecond in
   state.orders.R.receiveBy = "2026-12-19T12:02:10.123450Z";
   const p = preview(state, NOW);
   assert.deepEqual(p.winners, ["R", "N"]);
-  assert.equal(Date.parse(p.validUntil), Date.parse(state.orders.R.receiveBy));
+  assert.equal(p.validUntil, "2026-12-19T12:02:10.12345Z");
   assert.deepEqual(preview(state, state.orders.R.receiveBy).winners, ["N"]);
   assert.deepEqual(preview(state, state.orders.N.receiveBy).winners, []);
+  state.orders.N.receiveBy = "2026-12-19T12:02:10.12345000Z";
+  assert.deepEqual(preview(state, NOW).winners, ["N", "R"]);
 });
 
 test("allocation and candidate reads fail closed on invalid queue and missing custody rows", () => {
@@ -522,4 +532,122 @@ test("a return retains the load until an intact check-in and blocks open inciden
   assert.equal(done.wh.net, 20);
   assert.equal(done.wh.out, 0);
   reject(tripAction(done, warehouse, "confirm-return", count()), "WRONG_STATE");
+});
+
+test("order creation and edits use the full receiving cutoff", () => {
+  const later = "2026-12-20T13:00:00Z";
+  const newShelter = { ...north, siteId: "MILL" };
+  for (const [receiveBy, isOpen] of deadlineCases) {
+    const state = snapshot();
+    state.orders.R.receiveBy = later;
+    const body = { quantity: 20, urgency: "STANDARD", receiveBy };
+    const created = command(state, newShelter, "createOrder", body, { now: FRACTIONAL_NOW });
+    const editOptions = { now: FRACTIONAL_NOW, orderId: "R" };
+    const editBody = { ...body, expectedVersion: state.orders.R.version };
+    const edited = command(state, river, "editOrder", editBody, editOptions);
+    const existing = snapshot();
+    existing.orders.R.receiveBy = receiveBy;
+    const extended = command(existing, river, "editOrder", { ...editBody, receiveBy: later }, editOptions);
+    if (isOpen) {
+      assert.equal(apply(state, created).orders.NEW.receiveBy, receiveBy);
+      assert.equal(apply(state, edited).orders.R.receiveBy, receiveBy);
+      assert.equal(apply(existing, extended).orders.R.receiveBy, later);
+    } else {
+      reject(created, "INVALID_DEADLINE", 400);
+      reject(edited, "INVALID_DEADLINE", 400);
+      reject(extended, "EXPIRED");
+    }
+  }
+});
+
+test("allocation proposals remain valid until the full fractional instant", () => {
+  for (const [receiveBy, isOpen] of deadlineCases) {
+    const state = snapshot();
+    state.orders.N.receiveBy = receiveBy;
+    state.orders.R.receiveBy = "2026-12-20T13:00:00Z";
+    const proposal = preview(state, "2026-12-20T12:00:00.121Z");
+    assert.deepEqual(proposal.winners, ["N"]);
+    const decision = command(state, warehouse, "allocate", proposal, { now: FRACTIONAL_NOW });
+    if (isOpen) {
+      assert.equal(proposal.validUntil, receiveBy);
+      const next = apply(state, decision);
+      assert.equal(next.wh.onHand - next.wh.reserved, proposal.remainingAvailable);
+    } else {
+      reject(decision, "QUEUE_CHANGED");
+    }
+  }
+});
+
+test("receiving and hold deadlines govern pre-pickup commands at full precision", () => {
+  for (const [deadline, isOpen] of deadlineCases) {
+    const reserved = snapshot("reserved");
+    reserved.orders.N.receiveBy = deadline;
+    const claim = tripAction(reserved, driver, "claim", {}, FRACTIONAL_NOW);
+    const expiration = command(reserved, system, "expireOrder", {
+      expectedVersion: reserved.orders.N.version, expectedTripVersion: reserved.trips[LABEL].version,
+    }, { orderId: "N", now: FRACTIONAL_NOW });
+    if (isOpen) {
+      assert.equal(claim.result?.expiresAt, deadline);
+      assert.deepEqual(apply(reserved, claim).wh, reserved.wh);
+      reject(expiration, "WRONG_STATE");
+    } else {
+      reject(claim, "EXPIRED");
+      assert.equal(apply(reserved, expiration).wh.reserved, 0);
+    }
+
+    const claimed = snapshot("claimed");
+    claimed.orders.N.receiveBy = "2026-12-20T13:00:00Z";
+    claimed.trips[LABEL].expiresAt = deadline;
+    const pickup = tripAction(claimed, warehouse, "pickup", { label: LABEL, driverRef: driver.sub }, FRACTIONAL_NOW);
+    const expireClaim = tripAction(claimed, system, "expireClaim", {}, FRACTIONAL_NOW);
+    if (isOpen) {
+      assert.equal(apply(claimed, pickup).wh.out, 20);
+      reject(expireClaim, "WRONG_STATE");
+    } else {
+      reject(pickup, "EXPIRED");
+      const reopened = apply(claimed, expireClaim);
+      assert.deepEqual(reopened.wh, claimed.wh);
+      assert.equal(reopened.trips[LABEL].state, "RESERVED");
+    }
+  }
+});
+
+test("delivery, routing and overdue commands agree at fractional receiving cutoffs", () => {
+  for (const [receiveBy, isOpen] of deadlineCases) {
+    const acknowledged = snapshot("acknowledged");
+    acknowledged.orders.R.receiveBy = receiveBy;
+    const delivery = tripAction(acknowledged, river, "receive", count(), FRACTIONAL_NOW);
+    const overdue = tripAction(acknowledged, system, "overdue", {}, FRACTIONAL_NOW);
+
+    const rerouted = snapshot("rerouted");
+    rerouted.orders.R.receiveBy = receiveBy;
+    const acknowledgment = tripAction(rerouted, driver, "acknowledge", {}, FRACTIONAL_NOW);
+
+    const review = snapshot("review");
+    review.orders.N.receiveBy = receiveBy;
+    review.orders.R.receiveBy = receiveBy;
+    assert.deepEqual(candidates(review, LABEL, FRACTIONAL_NOW), isOpen ? ["R"] : []);
+    const resume = tripAction(review, warehouse, "resume", { reason: "Full count confirmed" }, FRACTIONAL_NOW);
+    const reroute = tripAction(review, warehouse, "reroute", {
+      orderId: "R", queueVersion: review.wh.version, reason: "River confirmed availability",
+    }, FRACTIONAL_NOW);
+
+    if (isOpen) {
+      assert.equal(apply(acknowledged, delivery).wh.delivered, 20);
+      reject(overdue, "WRONG_STATE");
+      assert.deepEqual(apply(rerouted, acknowledgment).wh, rerouted.wh);
+      assert.deepEqual(apply(review, resume).wh, review.wh);
+      const redirected = apply(review, reroute);
+      assert.equal(redirected.wh.out, review.wh.out);
+      assert.equal(redirected.wh.reserved, review.wh.reserved);
+    } else {
+      reject(delivery, "EXPIRED");
+      const next = apply(acknowledged, overdue);
+      assert.equal(next.trips[LABEL].state, "REVIEW");
+      assert.deepEqual(next.wh, acknowledged.wh);
+      reject(acknowledgment, "EXPIRED");
+      reject(resume, "EXPIRED");
+      reject(reroute, "QUEUE_CHANGED");
+    }
+  }
 });
