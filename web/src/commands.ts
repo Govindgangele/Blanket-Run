@@ -2,8 +2,15 @@ import type { Order, Preview, Result } from '../../shared/contract'
 
 type Version = { expectedVersion: number }
 type Reason = { reason: string }
+type Route = Version & { expectedRouteRevision:number }
+export type RouteMutation =
+  | { op:'report'|'resume'|'start-return'; id:string; body:Route & Reason }
+  | { op:'reroute'; id:string; body:Route & Reason & { orderId:string; queueVersion:number } }
+  | { op:'acknowledge'; id:string; body:Route }
+  | { op:'receive'|'confirm-return'; id:string; body:Route & { label:string; countedQuantity:number } }
 export type OrderFields = Pick<Order,'quantity'|'receiveBy'|'urgency'|'reason'>
 export type Mutation =
+  | RouteMutation
   | { op:'stock'; body:Version & Reason & { kind:'INTAKE'|'CORRECTION'; delta:number; reference:string } }
   | { op:'pause'; body:Version & Reason & { paused:boolean } }
   | { op:'allocate'; body:Pick<Preview,'expectedVersion'|'validUntil'|'winners'> }
@@ -16,13 +23,16 @@ export type Mutation =
 
 export type Intent = Readonly<{ command:Mutation; key:string; created:number }>
 export type Outcome =
-  | { kind:'confirmed'; result:Result }
+  | { kind:'confirmed'; result:Result; command:Mutation }
   | { kind:'rejected'|'unknown'|'investigate'; message:string }
 
 export const names = {
   stock:'Stock entry', pause:'Dispatch settings', allocate:'Allocation',
   createOrder:'New request', editOrder:'Request update', cancelOrder:'Cancellation',
   claim:'Trip claim', unclaim:'Claim withdrawal', pickup:'Pickup', release:'Reservation release',
+  report:'Incident report', resume:'Delivery resumption', reroute:'Reroute',
+  acknowledge:'Route acknowledgment', receive:'Delivery', 'start-return':'Return to warehouse',
+  'confirm-return':'Warehouse return',
 }
 
 export function wire(command:Mutation) {
@@ -37,6 +47,8 @@ export function wire(command:Mutation) {
     case 'editOrder': path='/orders/'+id; break
     case 'cancelOrder': path='/orders/'+id+'/cancel'; break
     case 'claim': case 'unclaim': case 'pickup': case 'release':
+    case 'report': case 'resume': case 'reroute': case 'acknowledge':
+    case 'receive': case 'start-return': case 'confirm-return':
       path='/trips/'+id+'/'+command.op; break
     default: throw new Error('Invalid action')
   }
@@ -57,7 +69,8 @@ const messages: Record<string,string> = {
   LABEL_MISMATCH:'The label did not match. Check the physical label again.',
   INVALID_INTAKE:'Enter a positive intake and a unique reference.',
   DUPLICATE_REFERENCE:'This stock reference was used. Check the ledger before making another entry.',
-  INVALID_CUTOFF:'Choose a receiving time in the future.',
+  INVALID_DEADLINE:'Choose a receiving time in the future.',
+  INSUFFICIENT_STOCK:'The new count would consume reserved blankets. Check the ledger and pause dispatch if needed.',
   INVALID_REASON:'Enter a short, nonblank reason within 160 characters.',
   INVALID_FIELDS:'Check the quantity, reference, receiving cutoff and any required reason.',
 }
@@ -73,6 +86,7 @@ function validReceipt(data:Partial<Result>|null,command:Mutation) {
     typeof data.resourceId==='string' && !!data.resourceId &&
     typeof data.version==='number' && Number.isSafeInteger(data.version) && data.version>=0 &&
     Number.isFinite(Date.parse(data.serverTime ?? '')) &&
+    (!('expectedRouteRevision' in command.body) || ('id' in command && data.resourceId===command.id)) &&
     (command.op!=='allocate' || command.body.winners.every(id=>typeof data.tripIds?.[id]==='string' && !!data.tripIds[id]))
 }
 
@@ -88,7 +102,7 @@ export async function deliver(intent:Intent,send:Sender,signal:AbortSignal,
     if (response.ok) {
       const status=intent.command.op==='createOrder'?201:200
       return response.status===status && validReceipt(data,intent.command) ?
-        {kind:'confirmed',result:data} : unknown
+        {kind:'confirmed',result:data,command:intent.command} : unknown
     }
     const code=String(data?.code ?? '')
     if (code==='KEY_REUSED' || code==='REPLAY_EXPIRED') return {kind:'investigate',message:messages[code]}

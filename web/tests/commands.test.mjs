@@ -16,8 +16,8 @@ function memory(){
   const map=new Map()
   return {getItem:k=>map.get(k), setItem:(k,v)=>map.set(k,v), removeItem:k=>map.delete(k)}
 }
-test('routes and methods match the ten OpenAPI operations',()=>{
-  for(const op of ['stock','pause','allocate','createOrder','editOrder','cancelOrder','claim','unclaim','release','pickup']) {
+test('routes and methods match every OpenAPI write operation',()=>{
+  for(const op of Object.values(spec.paths).flatMap(path=>[path.post,path.patch]).filter(Boolean).map(x=>x.operationId)) {
     const {method,path}=wire({op,id:'r_1',body:{}})
     const template=path.replace('/r_1',path.startsWith('/trips/')? '/{tripId}':'/{orderId}')
     assert.equal(spec.paths[template][method.toLowerCase()].operationId,op)

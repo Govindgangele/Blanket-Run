@@ -1,8 +1,10 @@
 import type { Board, Order, Warehouse, TripView, Preview } from '../../shared/contract'
 import type { Mutation, OrderFields } from './commands.ts'
 import { expired, linkedTrip } from './model.ts'
+import { prepareRoute, routeBlock, routeTitles, type RouteTask } from './routes.ts'
 
 export type Task =
+  | RouteTask
   | {op:'stock'|'pause'; wh:Warehouse}
   | {op:'createOrder'}
   | {op:'editOrder'|'cancelOrder'; order:Order; tripVersion?:number}
@@ -10,6 +12,7 @@ export type Task =
   | {op:'claim'|'unclaim'|'release'|'pickup'; trip:TripView}
 
 export function title(task:Task) {
+  if ('route' in task) return routeTitles[task.op]
   switch (task.op) {
     case 'stock': return 'Record stock'
     case 'pause': return task.wh.paused ? 'Resume dispatch' : 'Pause dispatch'
@@ -37,7 +40,8 @@ export function proposal(preview:Preview,board:Board,now:number):Extract<Task,{o
 }
 
 // A modal retains the snapshot the user opened. Never substitute a newer version on submit.
-export function blocked(task:Task,board:Board,now:number):string|undefined {
+export function blocked(task:Task,board:Board,now:number,siteId?:string):string|undefined {
+  if ('route' in task) return routeBlock(task,board,now,siteId)
   const changed='This record changed. Close and review the latest details.'
   if (task.op==='allocate') {
     const {preview,orders,until}=task
@@ -116,6 +120,7 @@ function orderFields(data:FormData,now:number):OrderFields {
 }
 
 export function prepare(task:Task,data:FormData,now:number):Mutation {
+  if ('route' in task) return prepareRoute(task,data)
   const {op}=task
   switch (task.op) {
     case 'stock': {
