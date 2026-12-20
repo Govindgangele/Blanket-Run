@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Ajv } from "ajv";
 import formats from "ajv-formats";
 import spec from "../../shared/openapi.json";
@@ -56,7 +57,13 @@ export function createApi(
 ) {
   return async (event: Row) => {
     const start = Date.now(),
-      log: Row = { requestId: event.requestContext?.requestId };
+      gatewayId = event.requestContext?.requestId,
+      requestId =
+        typeof gatewayId === "string" &&
+        /^[a-zA-Z0-9_-]{1,126}={0,2}$/.test(gatewayId)
+          ? gatewayId
+          : randomUUID(),
+      log: Row = { requestId };
     function send(statusCode: number, data: Row) {
       console.log(
         JSON.stringify({
@@ -69,6 +76,7 @@ export function createApi(
       return {
         statusCode,
         headers: {
+          "X-Request-Id": requestId,
           "Cache-Control": "no-store",
           "Content-Type": "application/json",
           "Access-Control-Allow-Origin": origin,
@@ -153,7 +161,10 @@ export function createApi(
       const f = e instanceof Failure ? e : new Failure(503, "UNAVAILABLE");
       return send(f.status, {
         code: f.code,
-        message: f.code.replaceAll("_", " "),
+        message:
+          f.code === "DUPLICATE_REFERENCE"
+            ? "This stock reference has already been used."
+            : f.code.replaceAll("_", " "),
         retryable: f.status >= 500 || f.status === 429,
       });
     }

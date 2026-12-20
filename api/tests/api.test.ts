@@ -33,6 +33,7 @@ class Memory implements Store {
       },
       "ACTIVE#NORTH": { orderId: "N", version: 1 },
       "SITE#NORTH": { name: "North", area: "N", address: "Private" },
+      "SITE#RIVER": { name: "River", area: "R", address: "River gate" },
       "SITE#MAIN": {
         name: "Warehouse",
         area: "M",
@@ -252,7 +253,7 @@ test("directions visible only during active hold, worker is repeatable", async (
   const { db, call } = setup();
   assert.doesNotMatch((await call("v", "/board")).body, /Private|onHand/);
   await call("v", claim, v);
-  assert.match((await call("v", "/board")).body, /Private/);
+  assert.match((await call("v", "/board")).body, /Pickup/);
   assert.doesNotMatch((await call("v2", "/board")).body, /Private/);
   db.rows["TRIP#BR"].expiresAt = new Date(0).toISOString();
   assert.doesNotMatch((await call("v", "/board")).body, /Private/);
@@ -324,6 +325,8 @@ test("real domain: allocate, reroute, require driver acknowledgment and receive 
     reason: "confirmed",
   });
   assert.equal((await call("n", "/trips/" + id)).statusCode, 404);
+  assert.deepEqual(JSON.parse((await call("n", "/board")).body).trips, []);
+  await directions(call, id);
   const early = await call("r", p + "receive", {
     expectedVersion: trip().version,
     expectedRouteRevision: trip().routeRevision,
@@ -334,6 +337,7 @@ test("real domain: allocate, reroute, require driver acknowledgment and receive 
   assert.equal(JSON.parse(early.body).code, "ACK_REQUIRED");
   assert.equal(db.rows.WH.out, 20);
   await act("v", "acknowledge");
+  await directions(call, id, "River gate");
   await act("r", "receive", { label: id, countedQuantity: 20 });
   assert.equal(db.rows.WH.delivered, 20);
   assert.equal(db.rows.WH.out, 0);
@@ -347,4 +351,234 @@ test("real domain: allocate, reroute, require driver acknowledgment and receive 
   });
   assert.equal(duplicate.statusCode, 409);
   assert.equal(db.rows.WH.delivered, 20);
+});
+
+type Call = ReturnType<typeof setup>["call"];
+async function directions(
+  call: Call,
+  id: string,
+  address?: string,
+  pickup?: string,
+) {
+  const board = JSON.parse((await call("v", "/board")).body);
+  assert.equal(board.slotTripId, id);
+  const direct = await call("v", "/trips/" + id);
+  assert.equal(direct.statusCode, 200);
+  for (const card of [
+    board.trips.find((t: { id: string }) => t.id === id),
+    JSON.parse(direct.body),
+  ]) {
+    assert.equal(card.contact, "Phone");
+    assert.equal(card.address, address);
+    assert.equal(card.pickupAddress, pickup);
+  }
+}
+async function hidden(call: Call, sub = "v") {
+  assert.equal((await call(sub, "/trips/BR")).statusCode, 404);
+  const b = JSON.parse((await call(sub, "/board")).body);
+  assert.deepEqual(b.trips, []);
+  assert.equal(b.slotTripId, undefined);
+}
+const now = "2026-12-20T12:00:00.123Z",
+  later = now.replace("123Z", "1235Z");
+test("custody survives pause, cutoff, review and return without disclosing directions", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse(now) });
+  const { db, call } = setup(real);
+  const offer = JSON.parse((await call("v", "/board")).body).trips[0];
+  for (const k of ["driverRef", "contact", "address", "pickupAddress"])
+    assert.equal(offer[k], undefined);
+  assert.equal((await call("v", claim, v)).statusCode, 200);
+  await hidden(call, "v2");
+  await directions(call, "BR", undefined, "Pickup");
+  db.rows.WH.paused = true;
+  await directions(call, "BR");
+  db.rows.WH.paused = false;
+  db.rows["TRIP#BR"].expiresAt = later;
+  db.rows["ORDER#N"].receiveBy = later;
+  await sweep(db, real);
+  await directions(call, "BR", undefined, "Pickup");
+  assert.equal(
+    (
+      await call("w", "/trips/BR/pickup", {
+        expectedVersion: 2,
+        label: "BR",
+        driverRef: "alias_v",
+      })
+    ).statusCode,
+    200,
+  );
+  await directions(call, "BR", "Private");
+  await sweep(db, real);
+  assert.equal(db.rows["TRIP#BR"].state, "IN_TRANSIT");
+  t.mock.timers.tick(1);
+  await directions(call, "BR");
+  await sweep(db, real);
+  assert.equal(db.rows["TRIP#BR"].state, "REVIEW");
+  await directions(call, "BR");
+  assert.equal(
+    (
+      await call("w", "/trips/BR/start-return", {
+        expectedVersion: 4,
+        expectedRouteRevision: 1,
+        reason: "closed",
+      })
+    ).statusCode,
+    200,
+  );
+  await directions(call, "BR", undefined, "Pickup");
+  assert.equal(
+    (
+      await call("w", "/trips/BR/confirm-return", {
+        expectedVersion: 5,
+        expectedRouteRevision: 2,
+        label: "BR",
+        countedQuantity: 20,
+      })
+    ).statusCode,
+    200,
+  );
+  await hidden(call);
+});
+test("fractional eligibility across read, claim and worker", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse(now) });
+  for (const [digits, open] of [
+    ["124", true],
+    ["1235", true],
+    ["12300001", true],
+    ["1230", false],
+    ["123", false],
+    ["122", false],
+  ] as const) {
+    const { db, call } = setup(real);
+    db.rows["ORDER#N"].receiveBy = now.replace("123Z", digits + "Z");
+    assert.equal(
+      JSON.parse((await call("v", "/board")).body).trips.length,
+      Number(open),
+    );
+    assert.equal((await call("v", claim, v)).statusCode, open ? 200 : 409);
+    if (open) await directions(call, "BR", undefined, "Pickup");
+    await sweep(db, real);
+    assert.equal(db.rows["TRIP#BR"].state, open ? "CLAIMED" : "VOID");
+    if (!open) await hidden(call);
+  }
+});
+test("fractional order and exact preview approval", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse(now) });
+  const { db, call } = setup(real);
+  db.rows.WH.onHand = db.rows.WH.net = 40;
+  const order = { quantity: 20, urgency: "STANDARD", receiveBy: later };
+  assert.equal(
+    (await call("r", "/orders", { ...order, receiveBy: "bad" })).statusCode,
+    400,
+  );
+  assert.equal((await call("r", "/orders", order)).statusCode, 201);
+  const { expectedVersion, winners, validUntil } = JSON.parse(
+    (await call("w", "/allocation-preview")).body,
+  );
+  assert.equal(validUntil, later);
+  const allocate = (until: string) =>
+    call("w", "/allocate", { expectedVersion, winners, validUntil: until });
+  assert.equal((await allocate(later.replace("1235", "1236"))).statusCode, 409);
+  assert.equal((await allocate(later)).statusCode, 200);
+});
+test("timeout and normal failures carry sanitized log references", async (t) => {
+  const { db, api, call } = setup(real);
+  const logs: string[] = [];
+  t.mock.method(console, "log", (line: string) => logs.push(line));
+  db.commit = async () => {
+    throw Error("private-error");
+  };
+  const timeout = await call("v", claim, v);
+  assert.equal(timeout.statusCode, 503);
+  const json = JSON.parse(timeout.body);
+  assert.equal(json.retryable, true);
+  assert.deepEqual(Object.keys(json).sort(), ["code", "message", "retryable"]);
+  assert.doesNotMatch(logs.join(" "), /private-error|unsafe/);
+  for (const [r, id] of [
+    [timeout, undefined],
+    [await api({}), undefined],
+    [
+      await api({ requestContext: { requestId: "unsafe\r\nvalue" } }),
+      undefined,
+    ],
+    [await api({ requestContext: { requestId: "trace-123" } }), "trace-123"],
+  ] as const) {
+    const ref = (r.headers as Record<string, string>)["X-Request-Id"];
+    assert.ok(ref);
+    assert.equal(ref, JSON.parse(logs.shift()!).requestId);
+    if (id) assert.equal(ref, id);
+    assert.doesNotMatch(JSON.stringify(r), /private-error|unsafe/);
+  }
+});
+const stock = {
+  expectedVersion: 1,
+  kind: "INTAKE",
+  reference: "stock-1",
+  reason: "donation",
+  delta: 10,
+};
+test("intake replay and uniqueness preserve unrelated conflicts", async () => {
+  const { db, call } = setup(real),
+    key = randomUUID();
+  const first = await call("w", "/stock", stock, key);
+  assert.equal(first.statusCode, 200);
+  assert.equal((await call("w", "/stock", stock, key)).body, first.body);
+  assert.equal(
+    JSON.parse((await call("w", "/stock", { ...stock, delta: 11 }, key)).body)
+      .code,
+    "KEY_REUSED",
+  );
+  const duplicate = await call("w", "/stock", { ...stock, expectedVersion: 2 });
+  assert.equal(duplicate.statusCode, 409);
+  assert.deepEqual(JSON.parse(duplicate.body), {
+    code: "DUPLICATE_REFERENCE",
+    message: "This stock reference has already been used.",
+    retryable: false,
+  });
+  const next = { ...stock, reference: "stock-2" };
+  assert.equal(
+    JSON.parse((await call("w", "/stock", next)).body).code,
+    "WRONG_STATE",
+  );
+  assert.equal(
+    (await call("w", "/stock", { ...next, expectedVersion: 2 })).statusCode,
+    200,
+  );
+  assert.equal(db.rows.WH.net, 40);
+  assert.equal(Object.keys(await db.list("EVT#")).length, 2);
+});
+test("concurrent duplicate intake credits once", async () => {
+  const { db, call } = setup(real);
+  const responses = await Promise.all([
+    call("w", "/stock", stock),
+    call("w", "/stock", stock),
+  ]);
+  assert.deepEqual(responses.map((r) => r.statusCode).sort(), [200, 409]);
+  assert.equal(
+    JSON.parse(responses.find((r) => r.statusCode === 409)!.body).code,
+    "DUPLICATE_REFERENCE",
+  );
+  assert.equal(db.rows.WH.onHand, 30);
+  assert.equal(db.rows.WH.net, 30);
+  for (const prefix of ["EVT#", "CMD#", "INTAKE#"])
+    assert.equal(Object.keys(await db.list(prefix)).length, 1);
+});
+
+test("exact hold expiry hides both reads before cleanup and forbids pickup", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse(now) });
+  const { db, call } = setup(real);
+  assert.equal((await call("v", claim, v)).statusCode, 200);
+  db.rows["TRIP#BR"].expiresAt = now.replace("123Z", "1230Z");
+  await hidden(call);
+  const denied = await call("w", "/trips/BR/pickup", {
+    expectedVersion: 2,
+    label: "BR",
+    driverRef: "alias_v",
+  });
+  assert.equal(denied.statusCode, 409);
+  assert.equal(JSON.parse(denied.body).code, "EXPIRED");
+  await sweep(db, real);
+  assert.equal(db.rows["TRIP#BR"].state, "RESERVED");
+  assert.equal(db.rows.WH.reserved, 20);
+  assert.equal(db.rows["SLOT#v"], undefined);
 });

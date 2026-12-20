@@ -1,5 +1,5 @@
 import type { Actor, Command, Domain } from "../../shared/contract";
-import { check, graph, group, live, snapshot, utc } from "./core";
+import { check, compareUtc, graph, group, live, snapshot, utc } from "./core";
 import type { Store, Row, Rows } from "./store";
 const pick = (obj: Row, fields: string) =>
   Object.fromEntries(
@@ -22,7 +22,7 @@ function card(r: Rows, t: Row, a: Actor, now: string) {
   if (
     a.role === "VOLUNTEER" &&
     !holder &&
-    !(t.state === "RESERVED" && Date.parse(o.receiveBy) > Date.parse(now))
+    !(t.state === "RESERVED" && compareUtc(o.receiveBy, now) > 0)
   )
     return;
   if (a.role === "SHELTER" && a.siteId !== t.destinationId) return;
@@ -42,9 +42,23 @@ function card(r: Rows, t: Row, a: Actor, now: string) {
     result.issue = t.issue;
   }
   if (holder) {
-    result.pickupAddress = w.address;
+    // Custody outlasts navigation permission during review and after cutoff.
+    if (
+      t.state === "RETURNING" ||
+      (t.state === "CLAIMED" && r.WH.paused === false)
+    )
+      result.pickupAddress = w.address;
     result.contact = w.contact;
-    if (t.state !== "RETURNING") result.address = d.address;
+    if (
+      t.state === "IN_TRANSIT" &&
+      o.siteId === t.destinationId &&
+      o.tripId === t.id &&
+      o.status === "ASSIGNED" &&
+      Number.isSafeInteger(t.routeRevision) &&
+      t.routeRevision === t.ackRouteRevision &&
+      compareUtc(o.receiveBy, now) > 0
+    )
+      result.address = d.address;
   }
   return result;
 }
@@ -142,7 +156,7 @@ export async function query(db: Store, domain: Domain, a: Actor, c: Command) {
     { ...rows, ...(await db.read(["SITE#MAIN", "SITE#" + t.destinationId])) },
     t,
     a,
-    now,
+    utc(),
   );
   check(
     view && (a.role !== "VOLUNTEER" || view.driverRef === a.actorRef),

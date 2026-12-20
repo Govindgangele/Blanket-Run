@@ -2,7 +2,7 @@ import * as domain from "../../domain/index";
 import type { Actor, Domain, Command } from "../../shared/contract";
 import { Dynamo, type Store } from "./store";
 import { run } from "./write";
-import { Failure } from "./core";
+import { Failure, compareUtc, utc } from "./core";
 const actor: Actor = {
   role: "SYSTEM",
   enabled: true,
@@ -32,7 +32,8 @@ export async function sweep(db: Store, d: Domain) {
   for (const o of Object.values(orders)) {
     if (!["WAITING", "ASSIGNED"].includes(o.status)) continue;
     const t = trips["TRIP#" + o.tripId];
-    if (Date.parse(o.receiveBy) <= Date.now()) {
+    const now = utc();
+    if (compareUtc(o.receiveBy, now) <= 0) {
       if (t?.state === "IN_TRANSIT")
         await apply(
           {
@@ -60,7 +61,7 @@ export async function sweep(db: Store, d: Domain) {
           },
           o.receiveBy,
         );
-    } else if (t?.state === "CLAIMED" && Date.parse(t.expiresAt) <= Date.now())
+    } else if (t?.state === "CLAIMED" && compareUtc(t.expiresAt, now) <= 0)
       await apply(
         {
           op: "expireClaim",

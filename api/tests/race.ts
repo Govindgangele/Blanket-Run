@@ -45,7 +45,9 @@ async function main() {
       status: r.status,
       data: (await r.json()) as Record<string, unknown>,
       trace:
-        r.headers.get("apigw-requestid") ?? r.headers.get("x-amzn-requestid"),
+        r.headers.get("x-request-id") ??
+        r.headers.get("apigw-requestid") ??
+        r.headers.get("x-amzn-requestid"),
     };
   };
   const actors = await Promise.all(tokens.map((t) => request(t, "/me")));
