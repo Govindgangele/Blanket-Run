@@ -6,12 +6,15 @@ Own the package manifest, lockfile, build and test commands in this directory. R
 
 ## Field Ledger
 
+Local checks cover the warehouse, shelter and volunteer workflows. The team still needs to verify Cognito sessions, concurrent claims and receipt replay on the deployed stack.
+
 Use Node 24 as in CI. From the repository root, run the following commands.
 
 ```sh
 node tools/check.mjs
 npm --prefix=web ci
 npm --prefix=web test
+npm --prefix=web run typecheck
 npm --prefix=web run build
 ```
 
@@ -37,7 +40,9 @@ Warehouse staff review the server's ordered allocation and skipped requests. A c
 - The stopped driver must accept the current route after a resume or reroute. Only the currently linked shelter can receive after acknowledgment. Check the physical label and enter the count independently. Review the quantity before confirming. Keep the server event ID as the receipt.
 - If the load must come back, start a return from review. Warehouse staff verify the physical label and usable count at the gate. Damage or a count difference opens an incident report instead of a handoff. Confirm the report. An open return incident blocks stock credit and needs physical reconciliation. There is no API operation for clearing that incident.
 
-The browser saves one unresolved action in tab storage before sending, scoped to the API, signed-in subject, role, site and actor. This includes the request body and key, without directions or an access token. A dropped response does not indicate failure. Keep the tab open, reconnect, sign in again if needed, then use **Retry same request**. This can execute the original command if it never arrived. Never submit a replacement while the outcome is uncertain. Tab closure or clearing site data can lose local recovery. Verify against dispatch records in that case, on a key conflict, or after the seven-day replay limit.
+The browser saves one unresolved action in tab storage before sending, scoped to the API, signed-in subject, role, site and actor. This includes the request body and key, without directions or an access token. If the record or deadline changes during session renewal, the client can stop a new action before transmission. Review the refreshed board before starting again.
+
+If the outcome is unknown, keep the tab open, reconnect, sign in again if needed, then use **Retry same request**. This can execute the original command if it never arrived. A stopped retry leaves the original intent pending. Never submit a replacement while the outcome is uncertain. Tab closure or clearing site data can lose local recovery. Verify against dispatch records in that case, on a key conflict, or after the seven-day replay limit. Resolve pending actions before D resets a run. Start each new namespace in a fresh browser context.
 
 ### Review walkthrough
 
@@ -53,13 +58,19 @@ The browser saves one unresolved action in tab storage before sending, scoped to
 
 With the loopback Vite server on port 5173, a local Chrome installation and Playwright available to Node, run `node web/tests/browser.cjs` from the root. Leave the three live settings unset. This optional check uses the host's [Playwright](https://www.npmjs.com/package/playwright) (tested with 1.62.1, Apache-2.0, unmodified). It is separate from the offline npm test suite and adds no runtime dependency.
 
-Inside the test page only, a fixture mounts the actual console with a fake identity and intercepted HTTP replies. Checks cover all 17 write paths, lost stock and delivery responses with same-key recovery, queue changes, expired previews, a losing claim, reopening, offline pickup, former-site restrictions, stale reroutes, route acceptance, count mismatches, a competing report response and intact and damaged returns. No actual sign-in, cloud write, competing clients, worker run or domain decision is exercised.
+Inside the test page only, a fixture mounts the actual console with a test identity and intercepted HTTP replies. The suite compares all 17 outgoing operations to the routes and request fields in `shared/openapi.json`, including required fields, types, bounds, dates, UUID keys and the ordered winner list. Checks cover lost stock and delivery responses with same-key recovery, queue changes, expired previews, a losing claim, reopening, offline pickup, former-site restrictions, stale reroutes, route acceptance, count mismatches, a competing report response and intact and damaged returns. No actual sign-in, cloud write, competing clients, worker run or domain decision is exercised.
+
+With both loopback servers running, `node web/tests/practice.cjs` rehearses the sample selector workflow at 360 px and blocks all writes. It verifies the displayed fictional balances after delivery.
+
+For an isolated Chrome check, run `node web/tests/production.cjs` with the same host tools. It builds in memory, intercepts every request and writes synthetic screenshots to ignored `web/test-results/`. It checks the unconfigured gate and real SDK signed-out view. A separate test build substitutes authentication responses and API reads to exercise the protected screens. No team endpoint or account is needed.
 
 ### Deployment configuration for D
 
 Use the public settings in .env.example at build time. Set VITE_API_URL to the HTTPS origin without /api or a stage path. Supply the invited user pool and public client IDs. Production without configuration shows a setup message. Do not put credentials or client secrets in a Vite variable. Serve only dist/. The hash selects a section, never a role. Membership comes from /me and the API must enforce permissions on every request. Access tokens travel only in the Authorization header to the configured origin. Cognito storage is scoped to the browser tab. No service worker or persistent board cache is used.
 
-Live reads poll after 10 seconds or 5 seconds with open trips. Focus, reconnect and manual refresh recheck membership and the board. Failures, offline state or age over 15 seconds block directions. Times display in India Standard Time. Stage 1 supports sign-in and a first-login password change. Confirm any other required challenges with D.
+Use `npm --prefix=web run build:live` for a configured release. It requires all three public settings. The ordinary build permits all three to be absent for offline CI. Both builds reject partial settings, reserved example hosts, development mode and practice modules in the output. Both generate `dist/THIRD_PARTY_LICENSES.md` and copy the font notices. A failed build can leave an earlier dist on disk. Publish only the output of a successful configured build after team review. Run T01–T18 against the deployed stack and record the tested revision with the results.
+
+Live reads poll every 10 seconds or 5 seconds with open trips while visible. Focus, reconnect and manual refresh recheck membership and the board. Failures, offline state or age over 15 seconds block directions and actions. Times display in India Standard Time. Sign-in supports an invited account and first-login password change. Confirm any additional challenges with D. If a session check fails, reconnect and retry. Interrupted sign-out is retried on reload. Verify the sign-in screen before leaving a shared device.
 
 ### Direct dependencies and credits
 

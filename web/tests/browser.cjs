@@ -4,10 +4,57 @@ const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const boards = require('../../fixtures/boards.json')
 const previews = require('../../fixtures/previews.json')
+const {paths} = require('../../shared/openapi.json')
 const url='http://127.0.0.1:5173/'
 const cors={'Access-Control-Allow-Origin':url.slice(0,-1),
   'Access-Control-Allow-Methods':'GET,POST,PATCH,OPTIONS',
   'Access-Control-Allow-Headers':'Authorization, Content-Type, Idempotency-Key'}
+
+// Check what actually left the page, including the two same-key replays.
+function checkWrites(writes) {
+  const operations=Object.entries(paths).flatMap(([template,methods])=>
+    Object.entries(methods).filter(([,op])=>op.requestBody).map(([method,op])=>({
+      method:method.toUpperCase(),op,
+      path:new RegExp('^'+template.replace(/\{\w+\}/g,'[A-Za-z0-9_-]{1,64}')+'$'),
+    })))
+  const observed=new Set()
+  for(const write of writes) {
+    const route=operations.find(r=>r.method===write.method && r.path.test(write.path))
+    assert.ok(route,write.method+' '+write.path)
+    const {op}=route
+    observed.add(op.operationId)
+    assert.equal(write.contentType,'application/json')
+    assert.equal(write.authorized,true)
+    assert.match(write.key,/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/)
+    const body=JSON.parse(write.body)
+    const schema=op.requestBody.content['application/json'].schema
+    for(const field of schema.required) assert.ok(Object.hasOwn(body,field),op.operationId+' needs '+field)
+    for(const [field,value] of Object.entries(body)) {
+      const spec=schema.properties[field]
+      const label=op.operationId+'.'+field
+      assert.ok(spec,label)
+      if(spec.type==='array') {
+        assert.ok(Array.isArray(value) && value.length>=spec.minItems && value.length<=spec.maxItems,label)
+        assert.equal(new Set(value).size,value.length,label)
+        for(const item of value) assert.match(item,new RegExp(spec.items.pattern),label)
+      } else if(spec.type==='integer') {
+        assert.ok(Number.isSafeInteger(value),label)
+        if(spec.minimum!==undefined) assert.ok(value>=spec.minimum,label)
+        if(spec.maximum!==undefined) assert.ok(value<=spec.maximum,label)
+        if(spec.not) assert.notEqual(value,spec.not.const,label)
+      } else {
+        assert.equal(typeof value,spec.type,label)
+        if(spec.pattern) assert.match(value,new RegExp(spec.pattern),label)
+        if(spec.enum) assert.ok(spec.enum.includes(value),label)
+        if(spec.minLength) assert.ok(value.length>=spec.minLength,label)
+        if(spec.maxLength) assert.ok(value.length<=spec.maxLength,label)
+        if(spec.format==='date-time') assert.ok(Number.isFinite(Date.parse(value)),label)
+      }
+    }
+  }
+  assert.deepEqual(observed,new Set(operations.map(r=>r.op.operationId)))
+  console.log('Checked headers, routes and bodies of '+writes.length+' intercepted writes across '+observed.size+' OpenAPI operations.')
+}
 
 async function run(page) {
   const writes=[],errors=[]
@@ -39,23 +86,32 @@ async function run(page) {
     body:"export { Demo } from '/tests/ConsoleFixture.tsx'"}))
   await page.route('https://dispatch.invalid/**',async route=>{
     const request=route.request()
-    const path=new URL(request.url()).pathname.slice(4)
+    const target=new URL(request.url())
+    if(!target.pathname.startsWith('/api/') || target.search) {
+      errors.push('Unexpected URL in the write suite')
+      return route.abort()
+    }
+    const path=target.pathname.slice(4)
     const respond=(json,status=200)=>route.fulfill({status,json,headers:cors})
     if (request.method()==='OPTIONS') return route.fulfill({status:204,headers:cors})
     if (request.method()==='GET') {
-      if (path==='/me') return respond({role:current.role,actorRef:current.role,siteId:site,serverTime:time()})
+      if (path==='/me') return respond({role:current.role,actorRef:current.role==='VOLUNTEER'?'V01':current.role,siteId:site,serverTime:time()})
       if (path==='/board') return respond({...current,serverTime:time()})
       if (path.endsWith('/candidates')) return respond(candidates)
       if (path==='/allocation-preview') return respond(preview)
       if (path.endsWith('/events')) return respond({items:[]})
       return respond({},404)
     }
-    const key=request.headers()['idempotency-key']
-    writes.push({path,key,body:request.postData(),method:request.method()})
+    const headers=request.headers()
+    const key=headers['idempotency-key']
+    writes.push({path,key,body:request.postData(),method:request.method(),
+      authorized:headers.authorization==='Bearer test-only',contentType:headers['content-type']})
     if (reply==='drop') return route.abort()
     if (['TAKEN','QUEUE_CHANGED','ROUTE_CHANGED','ACK_REQUIRED','COUNT_MISMATCH','WRONG_STATE'].includes(reply))
       return respond({code:reply,message:'Conflict',retryable:false},409)
-    return respond({op:reply,version:2,eventId:'event-1',resourceId:'BR-101',serverTime:time(),
+    const resourceId=path.startsWith('/trips/')?'BR-101':path.startsWith('/orders')?'N':'WH'
+    const version=(request.postDataJSON().expectedVersion??0)+1
+    return respond({op:reply,version,eventId:'event-1',resourceId,serverTime:time(),
       ...(reply==='allocate' && {tripIds:{N:'BR-101'}})},reply==='createOrder'?201:200)
   })
   const button=name=>page.getByRole('button',{name,exact:true})
@@ -335,6 +391,7 @@ async function run(page) {
   await see('Return receipt')
   await noButton('Check in return')
   assert.equal(new Set(writes.map(w=>w.key)).size,writes.length-2)
+  checkWrites(writes)
   assert.deepEqual(errors,[])
   console.log('Passed all seven post-pickup operations, stale reviews, conflicts, discrepancy reports and receipt replay.')
 }

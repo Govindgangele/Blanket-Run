@@ -50,16 +50,26 @@ export function TripDetails({trip,api}:{trip:TripView;api:Api}) {
 
 export function History({id,api}:{id:string;api:Api}) {
   const [cursor,page] = useState<string[]>([])
-  return <Read key={cursor.length} load={s=>api.events(id,s,cursor.at(-1))}>
-    {(data:Timeline)=><>
-      {data.items.length===0 && <Empty>No events recorded yet.</Empty>}
-      {data.items.filter(e=>e.tripId===id).map(e=><div className="event" key={e.eventId}>
-        <small>{time(e.at)} · {e.role}</small>
-        <strong>{e.op} · Route {e.routeRevision} · {e.quantity} blankets</strong>
-        {e.reason && <p>{e.reason}</p>}<code>{e.eventId}</code>
-      </div>)}
-      <div className="row">{cursor.length>0 && <button onClick={()=>page(cursor.slice(0,-1))}>Previous</button>}
-        {data.nextCursor && <button onClick={()=>page([...cursor,data.nextCursor!])}>Next events</button>}</div>
-    </>}
-  </Read>
+  const [revision,reload]=useState(0)
+  function go(next:string[]) {
+    page(next)
+    document.getElementById('activity')?.focus()
+  }
+  return <>
+    <div className="row"><span role="status">Page {cursor.length+1}</span>
+      <button onClick={()=>reload(n=>n+1)}>Refresh events</button></div>
+    <Read key={revision+':'+cursor.length} load={s=>api.events(id,s,cursor.at(-1))}>
+      {(data:Timeline)=><>
+        {data.items.length===0 && <Empty>No events recorded yet.</Empty>}
+        {data.items.map(e=><div className="event" key={e.eventId}>
+          <small>{time(e.at)} · {e.role}</small>
+          <strong>{e.op} · Route {e.routeRevision} · {e.quantity} blankets</strong>
+          {e.reason && <p>{e.reason}</p>}<code>{e.eventId}</code>
+        </div>)}
+        <div className="row">{cursor.length>0 && <button onClick={()=>go(cursor.slice(0,-1))}>Previous</button>}
+          {data.nextCursor && !cursor.includes(data.nextCursor) &&
+            <button onClick={()=>go([...cursor,data.nextCursor!])}>Next events</button>}</div>
+      </>}
+    </Read>
+  </>
 }

@@ -82,7 +82,7 @@ export function guidance(t: TripView, now: number, paused: boolean, role: Role =
 }
 
 const stamp = new Intl.DateTimeFormat('en-GB', {timeZone:'Asia/Kolkata', day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})
-export const time = (value: string) => stamp.format(new Date(value))
+export const time = (value: string) => Number.isFinite(Date.parse(value)) ? stamp.format(new Date(value)) : 'Time unavailable'
 export function remaining(ms: number) {
   const seconds = Math.max(0, Math.ceil(ms / 1000))
   return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')

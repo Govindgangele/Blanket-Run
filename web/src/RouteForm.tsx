@@ -7,7 +7,7 @@ export function RouteContext({task}:{task:RouteTask}) {
   const t=task.route
   const back=t.state==='RETURNING' || task.op==='start-return'
   return <div className="task-info">
-    <div className="eyebrow">Trip {t.id} · Route {t.routeRevision}</div>
+    <div className="eyebrow">Trip <code>{t.id}</code> · Route {t.routeRevision}</div>
     <h3>{back?t.originName:t.destinationName} · {t.quantity} blankets</h3>
     <p>{back?t.originArea:t.area+' · Receive by '+time(t.receiveBy)+' IST'}</p>
     {task.op==='reroute' && <div className="new-stop">
@@ -30,7 +30,7 @@ export function RouteFields({task}:{task:RouteTask}) {
   </div>
   if (op==='receive' || op==='confirm-return') return <div className="stack">
     <p>Check the physical label and count every usable blanket together. Enter zero if none are usable.</p>
-    <label>Physical trip label<input name="label" required maxLength={64} autoComplete="off" spellCheck={false}/></label>
+    <label>Physical trip label<input name="label" required maxLength={64} autoComplete="off" autoCapitalize="none" spellCheck={false}/></label>
     <label>Usable blankets counted<input name="countedQuantity" required inputMode="numeric" autoComplete="off"/></label>
     <label className="capacity"><input type="checkbox" name="damaged"/>The load includes damaged blankets.</label>
     <small>A different count or damage opens a report for confirmation. No stock is credited.</small>

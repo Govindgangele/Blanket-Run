@@ -28,10 +28,12 @@ export function Console({api,example,controls,logout,practice,feedback}:{
     function navigate() {
       if (!role) return
       const target = location.hash.slice(1)
-      const valid = role==='WAREHOUSE' && ['trips','requests','inventory','activity','allocation'].includes(target)
+      const valid = role==='WAREHOUSE' && ['trips','requests','inventory','activity','allocation'].includes(target) &&
+        !!document.getElementById(target)
       const id = valid ? target : homes[role]
       if (id!==target) history.replaceState(null,'','#'+id)
       setSection(id)
+      document.getElementById(id)?.focus({preventScroll:true})
       if (valid) document.getElementById(id)?.scrollIntoView({block:'start'})
       else window.scrollTo(0,0)
     }
@@ -42,6 +44,7 @@ export function Console({api,example,controls,logout,practice,feedback}:{
   const board = snapshot?.board
   const context = board && {board,api,now,fresh,example}
   return <>
+    {role && <a className="skip" href={'#'+homes[role]}>Skip to board</a>}
     <header><div className="wrap top">
       <Brand/>
       {links.length>0 && <nav aria-label="Warehouse">{links.map(label=>
@@ -49,7 +52,7 @@ export function Console({api,example,controls,logout,practice,feedback}:{
       <div className="account">{controls || <>
         <span>{snapshot?.me.actorRef}</span><button onClick={logout}>Sign out</button></>}</div>
     </div></header>
-    <main className="wrap" id={role && homes[role]}>
+    <main className="wrap" tabIndex={-1} id={role && homes[role]}>
       <div className="heading">
         <div><div className="eyebrow">{role?.toLowerCase() || 'Operations'}{snapshot?.me.siteId && ' / '+snapshot.me.siteId}</div>
           <h1>{role?titles[role]:'Blanket Run'}</h1></div>
@@ -59,14 +62,16 @@ export function Console({api,example,controls,logout,practice,feedback}:{
         </div>
       </div>
       {!board && !error && <p role="status">Loading your board…</p>}
-      {(error || (board && !fresh)) && <div role="alert"><Notice warn>{error || (age>15000?'Data is over 15 seconds old.':'Checking the latest board…')}
-        {board && ' Last synced '+Math.floor(age/1000)+'s ago.'}
-        {import.meta.env.DEV && example && !board && ' Start npm --prefix web run mock and refresh.'}
-        {board && ' Stop handoffs until refreshed.'}</Notice></div>}
+      {(error || (board && !fresh)) && <Notice warn>
+        <div role="alert">{error || (age>15000?'Data is over 15 seconds old.':'Checking the latest board…')}
+          {import.meta.env.DEV && example && !board && ' Start npm --prefix=web run mock and refresh.'}
+          {board && ' Stop handoffs until refreshed.'}</div>
+        {board && Number.isFinite(age) && <small>Last synced {Math.floor(age/1000)}s ago.</small>}
+      </Notice>}
       {board?.paused && <Notice warn>Dispatch paused. No new allocations, claims or pickups. Loads already out still need a resolution.</Notice>}
       {lost && role==='VOLUNTEER' && <Notice warn>Your previous assignment is no longer active. Check with dispatch before continuing.
         <button onClick={dismiss}>Dismiss</button></Notice>}
-      {offers.length>0 && role==='VOLUNTEER' && fresh && <Notice>New trips available · {offers.join(', ')}
+      {offers.length>0 && role==='VOLUNTEER' && fresh && <Notice><span role="status">New trips available · {offers.join(', ')}</span>
         <button className="plain" onClick={clearOffers}>Dismiss</button></Notice>}
       {feedback}
       {context && snapshot && <Actions key={[role,snapshot.me.actorRef,snapshot.me.siteId].join(':')}
@@ -85,7 +90,7 @@ function Ledger({board}:{board:Board}) {
     ['stock','On hand',wh.onHand],['lock','Reserved',wh.reserved],['box','Available',wh.onHand-wh.reserved],
     ['truck','Out',wh.out],['check','Delivered',wh.delivered],
   ] as const
-  return <section className="card ledger" id="inventory" aria-label="Blankets in inventory">
+  return <section className="card ledger" id="inventory" tabIndex={-1} aria-label="Blankets in inventory">
     {values.map(([name,label,value])=><div key={label} className={label==='Out' && value>0?'moving':''}>
       <span><Icon name={name}/>{label}</span><strong>{value}</strong></div>)}
   </section>
@@ -132,14 +137,14 @@ function Warehouse(p:Page) {
   return <>
     <Ledger board={board}/>
     <div className="toolbar">
-      {waiting.length>0 && !board.paused && (!import.meta.env.DEV || !example || example==='waiting') &&
+      {fresh && waiting.length>0 && !board.paused && (!import.meta.env.DEV || !example || example==='waiting') &&
         <a className="plain" href="#allocation">Review allocation <Icon name="down"/></a>}
       <Action task={{op:'pause',wh:board.wh!}}/>
       <Action task={{op:'stock',wh:board.wh!}} primary/>
     </div>
     <div className="columns">
       <div className="stack">
-        <section className="card" id="trips">
+        <section className="card" id="trips" tabIndex={-1} aria-label="Trips">
           <div className="row pad"><h2>Trips <small>{visible.length} of {board.trips.length}</small></h2>
             <select aria-label="Trip filter" value={filter} onChange={e=>filterBy(e.target.value as Filter)}>
               {filters.map(f=><option key={f} value={f}>{f==='All'?'All trips':f}</option>)}
@@ -151,12 +156,12 @@ function Warehouse(p:Page) {
             <button className="plain" onClick={()=>{filterBy('All');search('')}}>Clear filters</button></div> :
             <Empty>No dispatches yet. Check the waiting requests below.</Empty>)}
         </section>
-        <section className="card" id="requests">
+        <section className="card" id="requests" tabIndex={-1} aria-label="Shelter requests">
           <div className="row pad"><h2>Shelter requests</h2><small>{waiting.length} waiting</small></div>
           {board.orders.map(o=><RequestRow key={o.id} order={o} context={p} select={id=>select(id,true)}/>)}
           {!board.orders.length && <Empty>No requests on this board.</Empty>}
         </section>
-        <section className="card pad stack" id="activity"><h2>Trip activity {selected && <code>{selected.id}</code>}</h2>
+        <section className="card pad stack" id="activity" tabIndex={-1} aria-label="Trip activity"><h2>Trip activity {selected && <code>{selected.id}</code>}</h2>
           {!selected ? <p>Select a trip to inspect its timeline.</p> : import.meta.env.DEV && example ?
             <p>The sample server does not provide event history.</p> :
             <History key={selected.id+':'+selected.version} id={selected.id} api={api}/>}

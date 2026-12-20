@@ -11,7 +11,7 @@ type Props={board:Board;now:number;api:Api}
 
 export function Allocation({board,now,api}:Props) {
   const [revision,reload]=useState(0)
-  return <section className="card pad stack" id="allocation">
+  return <section className="card pad stack" id="allocation" tabIndex={-1} aria-label="Allocation preview">
     <div className="row"><h2>Allocation preview</h2>
       <button aria-label="New preview" onClick={()=>reload(n=>n+1)}><Icon name="refresh"/></button>
     </div>

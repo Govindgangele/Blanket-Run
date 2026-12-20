@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Board } from '../../shared/contract'
 import type { Api } from './api'
 import { commandQueue, names, tooOld, type Intent, type Mutation, type Outcome } from './commands'
@@ -40,7 +40,9 @@ export function Actions({api,board,me,fresh,now,refreshed,refresh,practice,child
   useEffect(()=>()=>request.current?.abort(),[])
   const clock=()=>practice ? now : Date.parse(board.serverTime)+Math.max(0,Date.now()-refreshed)
   const accessible=()=>fresh && !document.hidden && navigator.onLine &&
-    (!!practice || clock()-Date.parse(board.serverTime)<=15000)
+    (!!practice || (Date.now()>=refreshed && clock()-Date.parse(board.serverTime)<=15000))
+  const latest=useRef({accessible,board,clock})
+  useLayoutEffect(()=>{latest.current={accessible,board,clock}})
   const locked=!!pending || busy || !fresh || (!storage && !practice) || !!failure
 
   async function dispatch(command?:Mutation) {
@@ -55,7 +57,17 @@ export function Actions({api,board,me,fresh,now,refreshed,refresh,practice,child
     setOutcome(undefined)
     requestAnimationFrame(()=>banner.current?.focus())
     try {
-      const next=await storage.queue.run(command,api.send,controller.signal,clock)
+      // A poll or deadline can invalidate the reviewed action while a token renews.
+      const ready=()=>{
+        const current=latest.current
+        if (!accessible() || !current.accessible()) return false
+        // A manual recovery may be looking up an already committed receipt.
+        if (!command) return true
+        const now=current.clock()
+        return !!task && !blocked(task,current.board,now,me.siteId) &&
+          (!('receiveBy' in command.body) || Date.parse(command.body.receiveBy)>now)
+      }
+      const next=await storage.queue.run(command,(intent,signal)=>api.send(intent,signal,ready),controller.signal,clock)
       if (controller.signal.aborted) return
       setOutcome(next)
       setPending(storage.queue.pending())
@@ -71,7 +83,7 @@ export function Actions({api,board,me,fresh,now,refreshed,refresh,practice,child
     }
   }
 
-  const investigate=pending && (tooOld(pending,now) || outcome?.kind==='investigate')
+  const investigate=pending && (pending.blocked || tooOld(pending,now) || outcome?.kind==='investigate')
   return <Controls.Provider value={{disabled:locked,open}}>
     {(!storage && !practice || failure) && <Notice warn>{failure || 'Recovery storage unavailable. Enable tab storage to make changes.'}</Notice>}
     {(busy || pending || outcome) && <div className="feedback" tabIndex={-1} ref={banner} role="status">
@@ -87,7 +99,8 @@ export function Actions({api,board,me,fresh,now,refreshed,refresh,practice,child
           {confirmClear ? <>
             <p>Only clear this request after checking the actual record with dispatch. Clearing does not undo it.</p>
             <button disabled={!fresh} onClick={()=>{
-              storage?.queue.clear(pending)
+              try { storage?.queue.clear(pending) }
+              catch { fail('Cannot clear the request. Check tab storage and verify with dispatch.'); return }
               setPending(undefined)
               setOutcome(undefined)
               ask(false)
@@ -136,8 +149,13 @@ function Editor({task,board,siteId,clock,accessible,submit,close,practice}:Edito
   const heading=useRef<HTMLHeadingElement>(null)
   useEffect(()=>{
     const element=dialog.current!
+    const trigger=document.activeElement
     element.showModal()
-    return ()=>element.close()
+    return ()=>{
+      element.close()
+      if (trigger instanceof HTMLElement && trigger.isConnected && !trigger.matches(':disabled')) trigger.focus()
+      else document.querySelector('main')?.focus({preventScroll:true})
+    }
   },[])
   useEffect(()=>{heading.current?.focus()},[review])
   const check=()=>!accessible() ? 'Refresh the board before continuing.' : blocked(task,board,clock(),siteId)
@@ -211,8 +229,8 @@ function Fields({task}:{task:Task}) {
   if (task.op==='unclaim') return <Notice warn>Give up this trip before pickup. The blankets stay reserved for this shelter.</Notice>
   if (task.op==='pickup') return <div className="stack">
     <Notice>Read the label and the volunteer’s driver reference at the gate. Wait for confirmation before handing over the load.</Notice>
-    <label>Physical trip label<input required autoComplete="off" name="label" spellCheck={false} maxLength={64}/></label>
-    <label>Driver reference<input required autoComplete="off" name="driverRef" spellCheck={false} maxLength={64}/></label>
+    <label>Physical trip label<input required autoComplete="off" autoCapitalize="none" name="label" spellCheck={false} maxLength={64}/></label>
+    <label>Driver reference<input required autoComplete="off" autoCapitalize="none" name="driverRef" spellCheck={false} maxLength={64}/></label>
   </div>
   return <div className="stack">
     {task.op==='release' && <Notice warn>Void this trip and free any assigned driver. The request returns to the queue with its original waiting time.</Notice>}

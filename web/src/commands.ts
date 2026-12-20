@@ -1,4 +1,5 @@
 import type { Order, Preview, Result } from '../../shared/contract'
+import { recordId, utcTime } from './projections.ts'
 
 type Version = { expectedVersion: number }
 type Reason = { reason: string }
@@ -21,10 +22,12 @@ export type Mutation =
   | { op:'pickup'; id:string; body:Version & { label:string; driverRef:string } }
   | { op:'release'; id:string; body:Version & Reason }
 
-export type Intent = Readonly<{ command:Mutation; key:string; created:number }>
+export type Intent = Readonly<{ command:Mutation; key:string; created:number; blocked?:boolean }>
+// Only the transport can prove a guard stopped this attempt before fetch.
+export class WriteHeld extends Error {}
 export type Outcome =
   | { kind:'confirmed'; result:Result; command:Mutation }
-  | { kind:'rejected'|'unknown'|'investigate'; message:string }
+  | { kind:'held'|'rejected'|'unknown'|'investigate'; message:string }
 
 export const names = {
   stock:'Stock entry', pause:'Dispatch settings', allocate:'Allocation',
@@ -37,7 +40,7 @@ export const names = {
 
 export function wire(command:Mutation) {
   const id = 'id' in command ? command.id : ''
-  if ('id' in command && !/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error('Invalid record ID')
+  if ('id' in command && !recordId(id)) throw new Error('Invalid record ID')
   let path: string
   switch (command.op) {
     case 'stock': path='/stock'; break
@@ -59,6 +62,8 @@ const messages: Record<string,string> = {
   TAKEN:'Already claimed. Check your own trip or choose another available load.',
   EXPIRED:'The window has closed. Stop the handoff and check the updated trip.',
   QUEUE_CHANGED:'Requests or stock changed. Review a new allocation before confirming.',
+  QUEUE_FULL:'The waiting queue is full. Contact dispatch before trying again.',
+  ACTIVE_ORDER:'This shelter already has an open request. Check the refreshed board.',
   WRONG_STATE:'The record changed. Check the latest status before trying again.',
   PAUSED:'Dispatch is paused. Wait for the warehouse to reopen.',
   KEY_REUSED:'The request key conflicts with another action. Ask dispatch to check the record.',
@@ -82,12 +87,16 @@ export function tooOld(intent:Intent,now:number) {
 type Sender = (intent:Intent,signal:AbortSignal)=>Promise<Response>
 
 function validReceipt(data:Partial<Result>|null,command:Mutation) {
-  return data?.op===command.op && typeof data.eventId==='string' && !!data.eventId &&
-    typeof data.resourceId==='string' && !!data.resourceId &&
+  return data?.op===command.op && recordId(data.eventId) && recordId(data.resourceId) &&
     typeof data.version==='number' && Number.isSafeInteger(data.version) && data.version>=0 &&
-    Number.isFinite(Date.parse(data.serverTime ?? '')) &&
-    (!('expectedRouteRevision' in command.body) || ('id' in command && data.resourceId===command.id)) &&
-    (command.op!=='allocate' || command.body.winners.every(id=>typeof data.tripIds?.[id]==='string' && !!data.tripIds[id]))
+    (!('expectedVersion' in command.body) || data.version>command.body.expectedVersion) &&
+    utcTime(data.serverTime) && (data.expiresAt===undefined || utcTime(data.expiresAt)) &&
+    ('id' in command ? data.resourceId===command.id : command.op==='createOrder' || data.resourceId==='WH') &&
+    (command.op!=='allocate' ? data.tripIds===undefined :
+      !!data.tripIds && typeof data.tripIds==='object' && !Array.isArray(data.tripIds) &&
+      Object.keys(data.tripIds).length===command.body.winners.length &&
+      new Set(Object.values(data.tripIds)).size===command.body.winners.length &&
+      command.body.winners.every(id=>recordId(data.tripIds?.[id])))
 }
 
 // Ambiguous responses keep the exact request alive. A fresh token may be used on each retry.
@@ -95,9 +104,15 @@ export async function deliver(intent:Intent,send:Sender,signal:AbortSignal,
   now:()=>number, wait=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms))):Promise<Outcome> {
   for (let attempt=0;attempt<=2;attempt++) {
     if (signal.aborted) return unknown
+    if (intent.blocked) return {kind:'investigate',message:'Replay blocked. Check this request with dispatch.'}
     if (tooOld(intent,now())) return {kind:'investigate',message:messages.REPLAY_EXPIRED}
     let response:Response
-    try { response=await send(intent,signal) } catch { return unknown }
+    try { response=await send(intent,signal) }
+    catch (error) {
+      if (error instanceof WriteHeld && attempt===0)
+        return {kind:'held',message:'Action stopped before sending. Review the refreshed board and try again.'}
+      return unknown
+    }
     const data=await response.json().catch(()=>null)
     if (response.ok) {
       const status=intent.command.op==='createOrder'?201:200
@@ -111,8 +126,7 @@ export async function deliver(intent:Intent,send:Sender,signal:AbortSignal,
       await wait(400*2**attempt + Math.floor(Math.random()*150))
       continue
     }
-    if (response.status===401 || response.status===403 || response.status>=500 || response.status===408)
-      return unknown
+    if (![400,404,409,422].includes(response.status) || typeof data?.code!=='string' || !code) return unknown
     const fallback = response.status===404 ? 'This record is no longer available. Check your current work.' :
       response.status===400 ? 'Check the fields, reference and receiving deadline before resubmitting.' :
       'The request was rejected. Review the refreshed board before trying again.'
@@ -131,7 +145,12 @@ export function commandQueue(storage:Store,scope:string,uuid:()=>string=()=>cryp
     if (!record) return
     const intent:Intent=JSON.parse(record)
     wire(intent.command)
-    if (!intent.key || !Number.isFinite(intent.created)) throw new Error('Invalid saved request')
+    const {body,op}=intent.command
+    if (typeof intent.key!=='string' || !intent.key || !Number.isFinite(new Date(intent.created).getTime()) ||
+        !Number.isSafeInteger(intent.created) || !body || typeof body!=='object' || Array.isArray(body) ||
+        Object.values(body).some(v=>!['number','string','boolean'].includes(typeof v) &&
+          !(Array.isArray(v) && v.every(id=>typeof id==='string'))) ||
+        (op==='allocate' && !Array.isArray(intent.command.body.winners))) throw new Error('Invalid saved request')
     return intent
   }
   function clear(intent:Intent) {
@@ -147,7 +166,10 @@ export function commandQueue(storage:Store,scope:string,uuid:()=>string=()=>cryp
     sending=true
     try {
       const outcome=await deliver(intent,send,signal,now)
-      if (outcome.kind==='confirmed' || outcome.kind==='rejected') clear(intent)
+      // Stopping a retry tells us nothing about the first attempt.
+      if (outcome.kind==='held' && prior) return unknown
+      if (outcome.kind==='confirmed' || outcome.kind==='rejected' || outcome.kind==='held') clear(intent)
+      else if (outcome.kind==='investigate') storage.setItem(key,JSON.stringify({...intent,blocked:true}))
       return outcome
     } finally { sending=false }
   }

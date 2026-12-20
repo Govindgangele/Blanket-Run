@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { TripView, Board } from '../../shared/contract'
 import { iconPaths } from './icons'
-import { alert, canNavigate, closed, deadline, guidance, labels, pendingAck, remaining, time } from './model'
+import { alert, canNavigate, closed, deadline, expired, guidance, labels, pendingAck, remaining, time } from './model'
 import winter from './winter.png'
 
 export function Icon({name,size=18}:{name:keyof typeof iconPaths;size?:number}) {
@@ -59,7 +59,7 @@ export function TripCard({trip:t,context,children}:{trip:TripView;context:Contex
           {t.state==='CLAIMED' || returning ? <><dt>Warehouse</dt><dd>{t.pickupAddress || 'Ask dispatch'}</dd></> :
             <><dt>Deliver to</dt><dd>{t.address || 'Ask dispatch'}</dd></>}
         </>}
-        {driver && fresh && t.id===board.slotTripId && !closed(t) && t.contact &&
+        {driver && fresh && t.id===board.slotTripId && !closed(t) && !expired(t,now) && t.contact &&
           (precise || ['IN_TRANSIT','REVIEW'].includes(t.state)) &&
           <><dt>Dispatch</dt><dd>{/^\+?[\d ()-]{6,25}$/.test(t.contact) ?
             <a className="phone" href={'tel:'+t.contact.replace(/[^\d+]/g,'')}><Icon name="phone"/>{t.contact}</a> :

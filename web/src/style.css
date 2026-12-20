@@ -21,7 +21,11 @@ button,a,.brand,.row,.facts>div,.sync,.top,.sample,.account,.ledger span{display
 button,a{justify-content:center;text-decoration:none}
 button:disabled{cursor:wait;opacity:.68}
 button:hover,select:hover{background:var(--tint)}
-a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,article:focus-visible{outline:3px solid #cc7a12;outline-offset:2px}
+:focus-visible{outline:3px solid #995409;outline-offset:2px}
+header :focus-visible{outline-color:#ffcb83}
+.skip{position:absolute;top:8px;left:8px;background:var(--paper);border-radius:8px;padding:10px;z-index:2;transform:translateY(-150%)}
+.skip:focus{transform:none}
+section[id]{scroll-margin-top:10px}
 input{width:100%;font-size:16px}
 .plain{border:0;background:none;padding:4px 0;text-align:left}
 .plain:hover{background:none;text-decoration:underline}
@@ -33,7 +37,12 @@ header{background:var(--dark);color:#fffefa}
 .brand{font-size:21px;font-weight:600;letter-spacing:-.7px;white-space:nowrap}
 .brand svg{color:#ffcb83}
 .account{flex:auto;justify-content:flex-end;font-size:13px}
-.account button{color:white;background:transparent;border-color:#73908a}
+.account button{color:white;background:transparent;border-color:#95b4af;flex:none}
+.account>span{font-family:Mono,monospace}
+@media(max-width:1059px){
+  .account:has(>span){gap:12px;padding:10px 0}
+  .account>span{margin-right:auto}
+}
 .sample{width:100%;justify-content:space-between;gap:6px;padding:10px 0}
 .sample strong{font-size:12px;color:#ffda9b;max-width:74px;line-height:1.2}
 .sample select{background:#1d514d;border-color:#52827b;color:white;padding:4px;font-size:13px}
@@ -44,6 +53,7 @@ main{padding:22px 0 80px}
 .heading,.row{display:flex;justify-content:space-between;gap:10px}
 .heading{flex-wrap:wrap;align-items:center;margin-bottom:16px}
 .eyebrow{font-size:12px;font-weight:600;color:var(--teal);letter-spacing:.105em;text-transform:uppercase}
+.eyebrow code{font-size:13px;letter-spacing:0;text-transform:none}
 .sync{justify-content:space-between;width:100%;color:var(--muted);gap:16px}
 .sync span{font-size:12px}
 .ok:before,.status:before{content:'';display:inline-block;border-radius:50%;width:7px;height:7px;background:currentColor;flex:none}
@@ -90,7 +100,9 @@ dd{text-align:right}
 .suggestion h3{margin:6px 0}
 .suggestion p,.event{font-size:14px}
 .driver{max-width:510px;margin:auto}
-.gate{max-width:400px;margin:10vh auto;padding:25px}
+.gate{width:min(400px,calc(100% - 32px));margin:10vh auto;padding:25px}
+.gate>p,.gate>button{margin-top:12px}
+.gate [role=alert]{color:#873c17}
 .gate .brand{color:var(--teal);margin-bottom:30px}
 .gate .brand svg{color:var(--teal)}
 form{margin-top:20px}
@@ -104,12 +116,11 @@ form input{margin-top:6px}
 .feedback p{margin:6px 0}
 dialog{background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:15px;padding:20px;width:min(455px,94vw);max-height:92dvh;box-shadow:0 20px 64px #103f3c26}
 dialog::backdrop{background:#082d2b90}
-dialog h2{font-size:23px;outline:none}
+dialog h2{font-size:23px}
 dialog .row button{width:44px;font-size:22px;padding:0;flex:none}
 dialog label{display:block;font-size:14px;font-weight:600}
 dialog select,textarea{display:block;width:100%;margin-top:6px;font:inherit;font-weight:400;font-size:16px;color:var(--ink)}
 textarea{resize:vertical;border:1px solid #c6d2cd;border-radius:8px;padding:10px;background:var(--paper)}
-textarea:focus-visible{outline:3px solid #cc7a12;outline-offset:2px}
 dialog input{font-weight:400;min-width:0}
 .summary{background:#f3f6f1;padding:16px;border-radius:10px;grid-template-columns:auto minmax(0,1fr);font-size:14px}
 .summary dd{color:var(--dark)}
