@@ -103,6 +103,8 @@ function validate(
     check(Number(b.delta) > 0, 400, "INVALID_INTAKE");
   if (["createOrder", "editOrder"].includes(op))
     check(compareUtc(b.receiveBy, now, true) > 0, 400, "INVALID_DEADLINE");
+  if (op === "pickup")
+    check(t?.state === "CLAIMED" && t.version === b.expectedVersion);
   if (op === "claim")
     check(t?.state === "RESERVED" && !s.slots[a.sub], 409, "TAKEN");
   if (["claim", "pickup", "allocate"].includes(op))
@@ -205,8 +207,22 @@ export async function run(
       ((b.winners ?? []) as string[]).map((id) => [id, randomUUID()]),
     ),
   };
-  async function replay() {
-    const cmd = (await db.read([sk]))[sk];
+  // A write may already have committed. Retry only the receipt read here.
+  async function readReceipt(recovering: boolean) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return (await db.read([sk]))[sk];
+      } catch (error) {
+        if (!recovering || error instanceof Failure) throw error;
+        if (attempt >= 2) throw new Failure(503, "UNAVAILABLE");
+        await new Promise((resolve) =>
+          setTimeout(resolve, Math.random() * 40 * (attempt + 1)),
+        );
+      }
+    }
+  }
+  async function replay(recovering = false) {
+    const cmd = await readReceipt(recovering);
     if (!cmd) return;
     check(cmd.fingerprint === fingerprint, 409, "KEY_REUSED");
     check(
@@ -302,7 +318,7 @@ export async function run(
           "FORBIDDEN",
         );
       }
-      const cached = await replay();
+      const cached = await replay(true);
       if (cached) return cached;
       if (e instanceof Failure) throw e;
       const conditional = e.CancellationReasons?.some(

@@ -582,3 +582,78 @@ test("exact hold expiry hides both reads before cleanup and forbids pickup", asy
   assert.equal(db.rows.WH.reserved, 20);
   assert.equal(db.rows["SLOT#v"], undefined);
 });
+
+test("stale pickup conflicts after the first pickup clears the timer", async () => {
+  const { db, call } = setup(real);
+  await call("v", claim, v);
+  const body = { expectedVersion: 2, label: "BR", driverRef: "alias_v" };
+  const key = randomUUID(),
+    path = "/trips/BR/pickup";
+  const first = await call("w", path, body, key);
+  assert.equal(first.statusCode, 200);
+  assert.equal(db.rows["TRIP#BR"].expiresAt, undefined);
+  assert.equal((await call("w", path, body, key)).body, first.body);
+  for (const expectedVersion of [2, 3]) {
+    const stale = await call("w", path, { ...body, expectedVersion });
+    assert.equal(stale.statusCode, 409);
+    assert.equal(JSON.parse(stale.body).code, "WRONG_STATE");
+  }
+  assert.equal(db.rows.WH.out, 20);
+  assert.equal(Object.keys(await db.list("EVT#")).length, 2);
+});
+test("sweep records malformed deadlines and still expires a later reservation", async () => {
+  const { db } = setup(real);
+  db.rows = {
+    "ORDER#bad": { id: "bad", status: "WAITING", receiveBy: "bad" },
+    "ORDER#hold": {
+      id: "hold",
+      tripId: "hold",
+      status: "ASSIGNED",
+      receiveBy: new Date(Date.now() + 60000).toISOString(),
+    },
+    "TRIP#hold": { state: "CLAIMED", expiresAt: "broken" },
+    ...db.rows,
+  };
+  db.rows["ORDER#N"].receiveBy = new Date(0).toISOString();
+  await assert.rejects(sweep(db, real), /Sweep failed/);
+  assert.equal(db.rows["ORDER#N"].status, "EXPIRED");
+  assert.equal(db.rows["TRIP#BR"].state, "VOID");
+  assert.equal(db.rows.WH.reserved, 0);
+  assert.equal(db.rows["ORDER#bad"].status, "WAITING");
+});
+for (const failures of [1, 3])
+  test(
+    "lost commit response with " + failures + " failed recovery reads",
+    async () => {
+      const { db, call } = setup(real);
+      const key = randomUUID(),
+        read = db.read.bind(db);
+      let attempts = 0,
+        commits = 0;
+      const commit = db.commit.bind(db);
+      db.commit = async (actions) => {
+        commits++;
+        await commit(actions);
+      };
+      db.lost = true;
+      db.read = async (keys) => {
+        if (
+          keys[0].startsWith("CMD#") &&
+          db.rows[keys[0]] &&
+          ++attempts <= failures
+        )
+          throw Object.assign(Error("temporary"), { name: "TimeoutError" });
+        return read(keys);
+      };
+      const r = await call("w", "/stock", stock, key);
+      assert.equal(r.statusCode, failures === 1 ? 200 : 503);
+      assert.equal(attempts, failures === 1 ? 2 : 3);
+      if (failures === 3) assert.equal(JSON.parse(r.body).retryable, true);
+      const retry = await call("w", "/stock", stock, key);
+      assert.equal(retry.statusCode, 200);
+      if (failures === 1) assert.equal(retry.body, r.body);
+      assert.equal(commits, 1);
+      assert.equal(db.rows.WH.onHand, 30);
+      assert.equal(Object.keys(await db.list("EVT#")).length, 1);
+    },
+  );
