@@ -55,6 +55,7 @@ export function canNavigate(board: Board, t: TripView, now: number, fresh: boole
 
 export function guidance(t: TripView, now: number, paused: boolean, role: Role = 'VOLUNTEER') {
   if (closed(t)) return t.state === 'VOID' ? 'Trip canceled. Do not collect this load.' : 'Trip closed. No further handoff.'
+  if (t.state==='RETURNING' && t.issue!==undefined) return 'Return incident open. Keep the load separate and contact dispatch. Check-in is blocked until staff reconcile the discrepancy.'
   if (role === 'WAREHOUSE') {
     if (t.state === 'RETURNING') return 'Count the return at the warehouse before restoring stock.'
     if (t.state === 'REVIEW') return 'Confirm the driver has stopped. Check the count and shelter capacity before deciding where the load goes.'

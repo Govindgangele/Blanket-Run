@@ -5,6 +5,7 @@ import { commandQueue, names, tooOld, type Intent, type Mutation, type Outcome }
 import { blocked, inputTime, prepare, title, type Task } from './forms'
 import { deadline, remaining, time, type Me } from './model'
 import { Notice } from './ui'
+import { RouteContext, RouteFields, RouteReview } from './RouteForm'
 
 type Props = { api:Api; board:Board; me:Me; fresh:boolean; now:number; refreshed:number; refresh:()=>void
   practice?:(command:Mutation)=>void; children:ReactNode }
@@ -99,26 +100,36 @@ export function Actions({api,board,me,fresh,now,refreshed,refresh,practice,child
       </Notice>
     </div>}
     {children}
-    {task && <Editor task={task} board={board} clock={clock} accessible={accessible}
+    {task && <Editor task={task} board={board} siteId={me.siteId} clock={clock} accessible={accessible}
       submit={dispatch} close={()=>open(undefined)} practice={!!practice}/>}
   </Controls.Provider>
 }
 
 function Receipt({outcome}:{outcome:Extract<Outcome,{kind:'confirmed'}>}) {
   const r=outcome.result
+  const command=outcome.command
+  if (command.op==='receive' || command.op==='confirm-return') return <div className="receipt">
+    <strong>{command.op==='receive'?'Delivery receipt':'Return receipt'} · {command.body.countedQuantity} blankets</strong>
+    <dl><dt>Trip</dt><dd>{command.id}</dd><dt>Route</dt><dd>{command.body.expectedRouteRevision}</dd>
+      <dt>Receipt ID</dt><dd>{r.eventId}</dd><dt>Confirmed</dt><dd>{time(r.serverTime)} IST</dd></dl>
+    <small>Keep the receipt ID for your records.</small>
+  </div>
   return <>
     <strong>{names[r.op as Mutation['op']]} confirmed · {r.resourceId}</strong>
     {r.tripIds && Object.entries(r.tripIds).map(([id,t])=><p key={id}>Request {id} → Trip {t}</p>)}
     <small>Event <code>{r.eventId}</code> · {time(r.serverTime)} IST</small>
     {r.op==='stock' && <p>Review waiting requests for a new allocation.</p>}
     {r.op==='pickup' && <p>Verify the refreshed trip and driver before handing over the load.</p>}
+    {r.op==='report' && <p>Handoff stopped. Keep the load together until dispatch resolves the issue.</p>}
+    {(r.op==='resume' || r.op==='reroute') && <p>Wait for the driver to acknowledge the new route.</p>}
+    {r.op==='start-return' && <p>The blankets remain out until the warehouse checks them in.</p>}
   </>
 }
 
-type EditorProps = {task:Task; board:Board; clock:()=>number; accessible:()=>boolean;
+type EditorProps = {task:Task; board:Board; siteId?:string; clock:()=>number; accessible:()=>boolean;
   submit:(command:Mutation)=>void; close:()=>void; practice:boolean}
 
-function Editor({task,board,clock,accessible,submit,close,practice}:EditorProps) {
+function Editor({task,board,siteId,clock,accessible,submit,close,practice}:EditorProps) {
   const dialog=useRef<HTMLDialogElement>(null)
   const [review,setReview]=useState<Mutation>()
   const [error,setError]=useState('')
@@ -129,11 +140,14 @@ function Editor({task,board,clock,accessible,submit,close,practice}:EditorProps)
     return ()=>element.close()
   },[])
   useEffect(()=>{heading.current?.focus()},[review])
-  const check=()=>!accessible() ? 'Refresh the board before continuing.' : blocked(task,board,clock())
+  const check=()=>!accessible() ? 'Refresh the board before continuing.' : blocked(task,board,clock(),siteId)
   const warning=check()
+  const discrepancy=review?.op==='report' && task.op!=='report'
+  const outdated='route' in task && !!blocked(task,board,clock(),siteId)
   return <dialog ref={dialog} aria-labelledby="action-heading" onCancel={close}>
     <div className="row">
-      <h2 id="action-heading" tabIndex={-1} ref={heading}>{review?'Review · ':''}{title(task)}</h2>
+      <h2 id="action-heading" tabIndex={-1} ref={heading}>{outdated?'Action unavailable':
+        discrepancy?'Review incident report':(review?'Review · ':'')+title(task)}</h2>
       <button type="button" onClick={close} aria-label="Close dialog">×</button>
     </div>
     {practice && <small>Practice only · No changes will be saved.</small>}
@@ -148,6 +162,8 @@ function Editor({task,board,clock,accessible,submit,close,practice}:EditorProps)
         submit(review)
       } catch (e) {setError((e as Error).message)}
     }}>
+      {!outdated && <>
+      {'route' in task && <RouteContext task={task}/>}
       {'trip' in task && <div className="task-info">
         <strong>{task.trip.quantity} blankets · Trip {task.trip.id}</strong>
         <p>{task.trip.originArea} → {task.trip.area} · By {time(task.trip.receiveBy)} IST</p>
@@ -163,15 +179,18 @@ function Editor({task,board,clock,accessible,submit,close,practice}:EditorProps)
         })}</ol>
         <b>{task.preview.remainingAvailable} available after allocation</b>
       </>}
-      <div hidden={!!review}><Fields task={task}/></div>
+      <div hidden={!!review}>{'route' in task ? <RouteFields task={task}/> : <Fields task={task}/>}</div>
+      {review && 'route' in task && <RouteReview command={review} task={task}/>}
       {review && <Summary command={review}/>}
       {review && task.op==='cancelOrder' && <Notice warn>Cancel all {task.order.quantity} blankets
         {task.order.tripId && ' and void trip '+task.order.tripId}?</Notice>}
+      </>}
       {(warning || error) && <div role="alert"><Notice warn>{warning || error}</Notice></div>}
       <div className="buttons">
-        {review && <button type="button" onClick={()=>{setReview(undefined);setError('')}}>Back</button>}
+        {review && !outdated && <button type="button" onClick={()=>{setReview(undefined);setError('')}}>Back</button>}
         <button className="primary" disabled={!!warning} type="submit">
-          {review ? (practice?'Confirm practice':'Confirm') : 'Review details'}
+          {discrepancy ? (practice?'Practice report':'Send report') :
+            review ? (practice?'Confirm practice':'Confirm') : 'Review details'}
         </button>
       </div>
     </form>
@@ -228,6 +247,9 @@ function Summary({command:c}:{command:Mutation}) {
   return <dl className="summary">
     <dt>Action</dt><dd>{names[c.op]}</dd>
     {'id' in c && <><dt>Record</dt><dd>{c.id}</dd></>}
+    {'expectedRouteRevision' in c.body && <><dt>Route</dt><dd>{c.body.expectedRouteRevision}</dd></>}
+    {c.op==='reroute' && <><dt>New request</dt><dd>{c.body.orderId}</dd></>}
+    {'countedQuantity' in c.body && <><dt>Label</dt><dd>{c.body.label}</dd><dt>Counted</dt><dd>{c.body.countedQuantity}</dd></>}
     {c.op==='stock' && <><dt>{c.body.kind==='INTAKE'?'Intake':'Correction'}</dt><dd>{c.body.delta>0?'+':''}{c.body.delta} blankets</dd>
       <dt>Reference</dt><dd>{c.body.reference}</dd></>}
     {c.op==='pause' && <><dt>Dispatch</dt><dd>{c.body.paused?'Pause':'Resume'}</dd></>}

@@ -4,7 +4,8 @@ import type { Api } from './api'
 import { expired, filters, findTrips, linkedTrip, time, volunteer, type Filter } from './model'
 import { useBoard } from './useBoard'
 import { Brand, Empty, Icon, Notice, Status, TripCard, type Context } from './ui'
-import { History, OrderDetails, Read, TripDetails } from './Reads'
+import { History, OrderDetails, TripDetails } from './Reads'
+import { TripActions } from './TripActions'
 import { Action, Actions, useActionLock } from './Actions'
 import { blocked, canCancel } from './forms'
 import type { Mutation } from './commands'
@@ -119,10 +120,6 @@ function Warehouse(p:Page) {
   const visible = findTrips(board.trips,filter,query,now)
   const selected = visible.find(t=>t.id===choice) || visible[0]
   const waiting = board.orders.filter(o=>o.status==='WAITING')
-  const orderName = (id:string) => {
-    const order = board.orders.find(o=>o.id===id)
-    return order ? site(order,board)+' · '+order.quantity+' blankets' : 'Request '+id
-  }
   function select(id:string,clear=false) {
     if (clear) { search(''); filterBy('All') }
     choose(id)
@@ -171,14 +168,9 @@ function Warehouse(p:Page) {
             {!blocked({op:'pickup',trip:selected},board,now) && <Action task={{op:'pickup',trip:selected}} primary/>}
             <Action task={{op:'release',trip:selected}}/>
           </div>}
-          {fresh && selected.state==='REVIEW' && <Read key={selected.version+':'+board.wh!.version}
-            load={s=>api.candidates(selected.id,s)}>{data=><div className="suggestion">
-              <div className="eyebrow">Next eligible request</div>
-              <h3>{data.orderIds.length?orderName(data.orderIds[0]):'No matching request'}</h3>
-              <p>Confirm capacity with the shelter before rerouting.</p>
-            </div>}</Read>}
+          <TripActions {...p} route={selected}/>
           <TripDetails trip={selected} api={api}/>
-          <a className="primary" href="#activity">View trip activity <Icon name="arrow"/></a>
+          <a className="activity-link" href="#activity">View trip activity <Icon name="arrow"/></a>
         </TripCard>}
         {fresh && waiting.length>0 && !board.paused && (!import.meta.env.DEV || !example || example==='waiting') &&
           <Allocation key={board.wh!.version} board={board} api={api} now={now}/>}
@@ -216,7 +208,10 @@ function Shelter(p:Page & {siteId:string}) {
           <Action task={{op:'cancelOrder',order:open[0],tripVersion:trip?.version}}/>}
       </div>}
     </section>)}</div>
-    {trip && <TripCard trip={trip} context={p}><TripDetails trip={trip} api={p.api}/></TripCard>}
+    {trip && <aside><TripCard trip={trip} context={p}>
+      <TripActions {...p} route={trip}/>
+      <TripDetails trip={trip} api={p.api}/>
+    </TripCard></aside>}
   </div>
 }
 
@@ -225,6 +220,7 @@ function Driver(p:Page & {driverRef:string}) {
   const locked=useActionLock()
   return <div className="driver stack">
     {active ? <TripCard trip={active} context={{...p,fresh:p.fresh && !locked}}>
+      <TripActions {...p} route={active}/>
       {!locked && active.state==='CLAIMED' && !expired(active,p.now) && !p.board.paused &&
         <div className="task-info"><div className="eyebrow">Show at pickup</div>
           <strong>Driver <code>{p.driverRef}</code> · Trip <code>{active.id}</code></strong>

@@ -45,6 +45,7 @@ export function TripCard({trip:t,context,children}:{trip:TripView;context:Contex
       </div>
       {!fresh && !closed(t) ? <Notice warn>Stop and refresh before moving this load.</Notice> :
         <Notice warn={alert(t,now) || t.state==='VOID'}>
+          {t.state==='REVIEW' && driver && <strong>Stop and review</strong>}
           {t.issue && <strong>{t.issue}</strong>}
           {guidance(t,now,board.paused,board.role)}
         </Notice>}
@@ -57,8 +58,12 @@ export function TripCard({trip:t,context,children}:{trip:TripView;context:Contex
         {precise && <>
           {t.state==='CLAIMED' || returning ? <><dt>Warehouse</dt><dd>{t.pickupAddress || 'Ask dispatch'}</dd></> :
             <><dt>Deliver to</dt><dd>{t.address || 'Ask dispatch'}</dd></>}
-          {t.contact && !returning && <><dt>Contact</dt><dd>{t.contact}</dd></>}
         </>}
+        {driver && fresh && t.id===board.slotTripId && !closed(t) && t.contact &&
+          (precise || ['IN_TRANSIT','REVIEW'].includes(t.state)) &&
+          <><dt>Dispatch</dt><dd>{/^\+?[\d ()-]{6,25}$/.test(t.contact) ?
+            <a className="phone" href={'tel:'+t.contact.replace(/[^\d+]/g,'')}><Icon name="phone"/>{t.contact}</a> :
+            t.contact}</dd></>}
       </dl>
       {driver && !precise && !closed(t) && <small>Directions hidden until the trip is cleared to proceed.</small>}
       {children}
