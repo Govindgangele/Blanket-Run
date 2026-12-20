@@ -1,0 +1,15 @@
+{
+  "name": "blanket-run-domain",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "test": "node --test tests/domain.test.mjs",
+    "build": "tsc --project tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "7.1.2"
+  }
+}
