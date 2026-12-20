@@ -99,6 +99,7 @@ function validate(
   if (a.role === "SHELTER" && o) check(o.siteId === a.siteId, 404, "NOT_FOUND");
   if (a.role === "VOLUNTEER" && op !== "claim")
     check(t?.driver === a.sub, 404, "NOT_FOUND");
+  if (op === "reroute") check(t?.state === "REVIEW", 409, "WRONG_STATE");
   if (op === "stock" && b.kind === "INTAKE")
     check(Number(b.delta) > 0, 400, "INVALID_INTAKE");
   if (["createOrder", "editOrder"].includes(op))
@@ -207,10 +208,20 @@ export async function run(
       ((b.winners ?? []) as string[]).map((id) => [id, randomUUID()]),
     ),
   };
-  // A write may already have committed. Retry only the receipt read here.
+  // A write may already have committed. Retry authorization and receipt reads together, never the write.
   async function readReceipt(recovering: boolean) {
     for (let attempt = 0; ; attempt++) {
       try {
+        if (recovering && actor.role !== "SYSTEM") {
+          const current = await member(db, actor.sub);
+          check(
+            current.version === actor.version &&
+              current.role === actor.role &&
+              current.siteId === actor.siteId,
+            403,
+            "FORBIDDEN",
+          );
+        }
         return (await db.read([sk]))[sk];
       } catch (error) {
         if (!recovering || error instanceof Failure) throw error;
@@ -308,16 +319,6 @@ export async function run(
       await db.commit(actions);
       return { status: p.status, data: p.result, replay: false };
     } catch (e: any) {
-      if (actor.role !== "SYSTEM") {
-        const current = await member(db, actor.sub);
-        check(
-          current.version === actor.version &&
-            current.role === actor.role &&
-            current.siteId === actor.siteId,
-          403,
-          "FORBIDDEN",
-        );
-      }
       const cached = await replay(true);
       if (cached) return cached;
       if (e instanceof Failure) throw e;

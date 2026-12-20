@@ -657,3 +657,62 @@ for (const failures of [1, 3])
       assert.equal(Object.keys(await db.list("EVT#")).length, 1);
     },
   );
+
+test("reroute outside review rejects stale and current requests without writing", async () => {
+  const { db, call } = setup(real);
+  const before = structuredClone(db.rows);
+  for (const queueVersion of [1, 0]) {
+    const r = await call("w", "/trips/BR/reroute", {
+      expectedVersion: 1,
+      expectedRouteRevision: 1,
+      queueVersion,
+      orderId: "R",
+      reason: "test",
+    });
+    assert.equal(r.statusCode, 409);
+    assert.equal(JSON.parse(r.body).code, "WRONG_STATE");
+  }
+  assert.deepEqual(db.rows, before);
+});
+for (const mode of ["recover", "revoked", "exhausted"]) {
+  test("membership retry after lost commit: " + mode, async () => {
+    const { db, call } = setup(real);
+    const key = randomUUID(),
+      receipt = "CMD#w#" + key;
+    const read = db.read.bind(db),
+      commit = db.commit.bind(db);
+    let checks = 0,
+      receipts = 0,
+      commits = 0;
+    db.lost = true;
+    db.commit = async (actions) => {
+      commits++;
+      await commit(actions);
+    };
+    db.read = async (keys) => {
+      if (db.rows[receipt]) {
+        if (keys.includes("USER#w")) {
+          checks++;
+          if (checks === 1 || mode === "exhausted")
+            throw Object.assign(Error("temporary"), { name: "TimeoutError" });
+          if (mode === "revoked") db.rows["USER#w"].enabled = false;
+        }
+        if (keys.includes(receipt)) receipts++;
+      }
+      return read(keys);
+    };
+    const r = await call("w", "/stock", stock, key);
+    assert.equal(
+      r.statusCode,
+      mode === "recover" ? 200 : mode === "revoked" ? 403 : 503,
+    );
+    assert.equal(checks, mode === "exhausted" ? 3 : 2);
+    assert.equal(receipts, mode === "recover" ? 1 : 0);
+    if (mode === "recover")
+      assert.deepEqual(JSON.parse(r.body), db.rows[receipt].result);
+    else assert.equal(JSON.parse(r.body).retryable, mode === "exhausted");
+    assert.equal(commits, 1);
+    assert.equal(db.rows.WH.onHand, 30);
+    assert.equal(Object.keys(await db.list("EVT#")).length, 1);
+  });
+}
