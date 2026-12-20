@@ -1,28 +1,36 @@
-# Blanket Run • v4.0 team starter
+# Blanket Run
 
-Build a winter dispatch app for one NGO warehouse and up to 20 shelters. A warehouse reserves a whole order. A driver claims its trip. A receiving shelter confirms the counted delivery. The route can change while the same driver holds the load.
+[Independent test report](docs/local-report.html) · [Local transaction observations](docs/local-dynamo.json)
 
-This baseline supplies API contracts, read-only synthetic screens, test inputs and merge checks. It has no live warehouse, sign-in, AWS stack or passing product tests. Replace this introduction with an accurate release description before submitting.
+An NGO coordinator reserves whole winter blanket orders. A volunteer claims a trip, a warehouse checks the physical pickup and the receiving shelter confirms the count. If a shelter cannot receive the load, the coordinator can redirect it. The same blankets stay in transit until an acknowledged delivery or a counted return.
 
-## First run
+## Platform and verification
 
-Use Node.js 24. No package installation is required to inspect the baseline.
+The demo design connects Amplify Hosting to a Cognito-protected API Gateway HTTP API. Node 24 Lambdas use one DynamoDB table for reservations, custody, command receipts and events. EventBridge Scheduler runs a private sweep once a minute. CloudWatch retains short-lived operational logs.
+
+All paths use /api. Reads include /me, /board, /allocation-preview and trip details, candidates and events. Mutations cover /stock, /warehouse/pause, /orders, /allocate and trip actions. Supply a Cognito access token and a fresh UUID Idempotency-Key for each new intent. Reuse that key and identical body after response loss. See [the contract](shared/openapi.json) for exact payloads.
+
+- [D deployment and hosting](infra/README.md)
+- [Isolated demo and acceptance tests](qa/README.md)
+- [Release checklist](docs/RELEASE.md), [AI disclosure](docs/AI-USE.md) and [credits](docs/CREDITS.md)
+- [Submission write-up](docs/SUBMISSION.md) and [demo video script](docs/DEMO-SCRIPT.md)
+
+This branch contains offline synthesis and QA tests using disposable handlers and fictional fixtures. Live AWS contention and end-to-end results remain unverified. Only actual test runs should produce evidence. The pilot is limited to one region, a single warehouse, full loads and synthetic data.
+
+## Reproduce the checks
+
+Use Node.js 24. Run the following from the package root. Only initial dependency installation needs npm registry access.
 
     node tools/check.mjs
-    node tools/mock.mjs
+    npm --prefix infra ci
+    npm --prefix infra test
+    npm --prefix infra run build
+    npm --prefix qa ci
+    npm --prefix qa test
+    npm --prefix qa run build
 
-Try http://127.0.0.1:4100/api/board?scene=rerouted&as=V01 in a browser. This fixture server binds only to the local machine. Use a separate adapter for local development. Never send real credentials to it. Never deploy this adapter. The actual API takes no role or scene query parameter.
+The included shared contract, fixtures and baseline checker are unchanged inputs for standalone verification. Keep the team's versions during integration. The infrastructure and QA folders own independent lockfiles. The live commands require the reviewed integrated app and an authorized demo account. No credentials belong in the project.
 
-- Scenes in order are waiting, reserved, claimed, picked, review, rerouted, acknowledged and delivered. These snapshots use a fixed clock. Display their serverTime during design. Seed real demo deadlines relative to the current server clock.
-- Board wh.version values start after orders and intake have been seeded. They are examples of snapshot versions, independent of the counters in any live run.
-- W is warehouse, N is North Shelter, R is River Shelter, V01 wins and V02 loses in the illustration. Real races can have any winner.
-- Available mock GETs are /api/me, /api/board and visible /api/orders/N, /api/orders/R or /api/trips/BR-101. Use W with /api/allocation-preview?scene=waiting or /api/trips/BR-101/candidates?scene=review. All writes receive 405. The live service must implement the full contract. A live driverRef is an opaque alias. The slot and actor identity are always server-derived.
-- shared/openapi.json is OpenAPI 3.1.0. shared/contract.ts defines payloads and the pure TypeScript boundary. The business guards in the companion TRD apply even when a field is optional in JSON Schema.
-- Each package owns package.json, package-lock.json, tests and a build script. Use npm --prefix <folder> ci, npm --prefix <folder> test and npm --prefix <folder> run build from the root. No workspace manager or root lockfile. Only shared types and the domain module cross package boundaries.
-- CI checks installed packages. The starting domain/index.ts throws on purpose until its owner implements it. The release file check is node tools/check.mjs --release after all builds. A green check on this initial commit proves only fixture consistency.
+## Results and limits
 
-## Required before sharing a finished release
-
-Document setup, test commands, actual behavior, AWS evidence, limitations, dependencies and AI use. Credit contributors and permitted third-party sources. No secrets, access tokens, real destinations or identifiable shelter residents. Supply working links and only results actually observed. No pre-event project code or rewritten history.
-
-Starter provenance: ChatGPT (OpenAI) assisted with planning, the contract, fixtures and local checks. Keep an accurate log of subsequent AI contributions. Synthetic examples are for development only.
+On 20 December 2026, the independent local transaction probe observed five 20-actor runs with one successful transaction, nineteen conditional failures and a single slot, event and receipt in each run. Every run kept 20 units on hand with all 20 reserved and none out or delivered. Repeating the committed transaction did not change a row. The two-actor run also produced a single winner. These observations cover the probe only. Delivery and return tests use scripted responses locally. Run the live suite before making claims about the integrated service.

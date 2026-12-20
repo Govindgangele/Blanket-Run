@@ -1,0 +1,152 @@
+{
+  "source": "unexecuted-template",
+  "commit": null,
+  "runId": null,
+  "timestamp": null,
+  "scenarios": [
+    {
+      "id": "T01",
+      "setup": "Accept a 20-unit donation, then repeat its reference with another command key. Attempt a correction below reserved.",
+      "expected": "One intake increments H and N once. Reuse is rejected. Invalid corrections change no counters or business events.",
+      "observed": null,
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "id": "T02",
+      "setup": "Two sessions at one shelter submit concurrent orders. Try 0, 501 and fractional quantities, past cutoffs and urgent requests without a reason.",
+      "expected": "One active order and marker. One queue entry. Invalid inputs cannot mutate state. A second site can submit independently.",
+      "observed": null,
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "id": "T03",
+      "setup": "River then North each request 20. North is urgent. Try 20, 40 and 10 units of stock. Also equalize priorities and cutoffs.",
+      "expected": "At 20, North wins. At 40, both fit. At 10, neither fits. With identical urgency and cutoff, earlier River wins. An exact time tie uses ID.",
+      "observed": null,
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "id": "T04",
+      "setup": "A 50, B 40, urgent C 60. Same cutoff, 100 units. Shuffle the input.",
+      "expected": "C then B. A waits. R = 100 and free = 0. Queue order alone reserves 90. Shuffling does not change the result.",
+      "observed": null,
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "id": "T05",
+      "setup": "Run two approvals against the same preview. Separately edit an order, pause or let a deadline pass during review.",
+      "expected": "One winning set at most. No orphan trips. Stale proposals fail. Recheck every candidate before writing. A queue change invalidates the prior plan.",
+      "observed": null,
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "id": "T06",
+      "setup": "20 distinct authenticated drivers submit independent claims for one RESERVED trip at a shared barrier.",
+      "expected": "One assignment, slot and claim event. Expect 19 resolved conflicts and unchanged WH counts. Any unknown result fails the test.",
+      "observed": null,
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "id": "T07",
+      "setup": "The same driver claims two different trips from separate sessions. Repeat a winning request after losing its response.",
+      "expected": "One active slot and one owned trip. Other trip stays RESERVED. Same intent returns the same receipt. Changed body under that key fails.",
+      "observed": null,
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "id": "T08",
+      "setup": "Unclaim or expire a driver, then let another claim succeed. Re-run the previous worker. Separately expire the receiving cutoff.",
+      "expected": "Old timer cannot clear a newer slot. Reopening preserves R. Expired order becomes terminal, releases stock and leaves no active lock.",
+      "observed": null,
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "id": "T09",
+      "setup": "Race pickup with expiry, cancellation and pause in separate fixtures. Exercise both commit orders.",
+      "expected": "Pickup moves H and R down and O up once. Earlier expiry, cancellation or pause blocks pickup. Never accept both outcomes.",
+      "observed": null,
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "id": "T10",
+      "setup": "North reports a change after pickup. Send a stale receipt. Test the reverse commit order too.",
+      "expected": "If review wins, receipt fails and O stays 20. If receipt wins first, the trip is terminal and report cannot undo delivery.",
+      "observed": null,
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "id": "T11",
+      "setup": "Preview River. Change its quantity or cutoff. Try a stale redirect, then a valid one.",
+      "expected": "Stale reroute fails. A valid one transfers the order link to River. Driver and O stay fixed. North cannot receive.",
+      "observed": null,
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "id": "T12",
+      "setup": "Try the new receipt before acknowledgment. Acknowledge route 2. Count 20, deliver, lose the response and retry.",
+      "expected": "Block early receipt. Then commit one delivery event. Original receipt ID returns on replay. O = 0, D = 20, H = R = 0. Slot and active marker are gone.",
+      "observed": null,
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "id": "T13",
+      "setup": "Test a short return and a separate intact return with no alternate site.",
+      "expected": "First load stays out. Intact return clears the slot and restores H exactly once, including after replay. N is unchanged.",
+      "observed": null,
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "id": "T14",
+      "setup": "Receive with the wrong count. Report an issue and resolve it before closing. Repeat after cutoff.",
+      "expected": "A mismatch never credits stock. Resume needs a fresh acknowledgment. After cutoff, only redirection or return can resolve custody.",
+      "observed": null,
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "id": "T15",
+      "setup": "Delay cleanup, cancel before pickup, then try an expired action. Disconnect during a write and reconnect.",
+      "expected": "Immediate server cutoff checks apply. UI blocks stale handoffs and preserves uncertain intent. Reconnect retrieves current state or the stored receipt.",
+      "observed": null,
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "id": "T16",
+      "setup": "Test wrong site, disabled user, expiry and revoked membership between read and commit.",
+      "expected": "No unauthorized write, private directions or other shelter data. A lost race cannot disclose a winning driver’s identity.",
+      "observed": null,
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "id": "T17",
+      "setup": "Reconcile after every isolated sequence. Check all intake deltas, active links, returned and delivered labels.",
+      "expected": "N = H + O + D. R is inside H. One active pointer per shelter and per driver. All reserved and out counts match the linked trip states.",
+      "observed": null,
+      "status": "NOT_RUN",
+      "evidence": null
+    },
+    {
+      "id": "T18",
+      "setup": "Test 360 px, keyboard, a failed poll, reconnection and a fresh namespace.",
+      "expected": "Labels and focus are visible. Stale handoff is blocked. Reopened trips appear within 15 seconds in healthy conditions. Old runs stay isolated.",
+      "observed": null,
+      "status": "NOT_RUN",
+      "evidence": null
+    }
+  ]
+}

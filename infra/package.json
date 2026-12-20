@@ -1,0 +1,29 @@
+{
+  "name": "@blanket-run/platform",
+  "version": "4.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "test": "node --test test/*.test.mjs",
+    "preflight": "node inventory.mjs",
+    "synth": "cdk synth --quiet",
+    "deploy": "node deploy.mjs",
+    "publish-web": "node publish-web.mjs",
+    "smoke": "node smoke.mjs"
+  },
+  "dependencies": {
+    "acorn": "8.19.2",
+    "aws-cdk-lib": "2.279.0",
+    "constructs": "10.8.1",
+    "fflate": "0.8.4"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "aws-cdk": "2.1151.0",
+    "typescript": "7.1.2"
+  }
+}

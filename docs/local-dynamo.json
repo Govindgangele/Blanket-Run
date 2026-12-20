@@ -1,0 +1,164 @@
+{
+  "source": "dynamodb-local",
+  "version": "3.3.2",
+  "observedAt": "2026-12-20T11:26:16.652Z",
+  "scope": "Independent seven-item transaction fixture only. No team API, Cognito or hosted AWS services.",
+  "runs": [
+    {
+      "actors": 2,
+      "commits": 1,
+      "conditionFailures": 1,
+      "slots": 1,
+      "claimEvents": 1,
+      "commandReceipts": 1,
+      "tripState": "CLAIMED",
+      "before": {
+        "onHand": 20,
+        "reserved": 20,
+        "out": 0,
+        "delivered": 0,
+        "net": 20
+      },
+      "after": {
+        "onHand": 20,
+        "reserved": 20,
+        "out": 0,
+        "delivered": 0,
+        "net": 20
+      },
+      "duplicateWriteRejected": true,
+      "storedReceiptIntact": true,
+      "elapsedMs": 93
+    },
+    {
+      "actors": 20,
+      "commits": 1,
+      "conditionFailures": 19,
+      "slots": 1,
+      "claimEvents": 1,
+      "commandReceipts": 1,
+      "tripState": "CLAIMED",
+      "before": {
+        "onHand": 20,
+        "reserved": 20,
+        "out": 0,
+        "delivered": 0,
+        "net": 20
+      },
+      "after": {
+        "onHand": 20,
+        "reserved": 20,
+        "out": 0,
+        "delivered": 0,
+        "net": 20
+      },
+      "duplicateWriteRejected": true,
+      "storedReceiptIntact": true,
+      "elapsedMs": 237
+    },
+    {
+      "actors": 20,
+      "commits": 1,
+      "conditionFailures": 19,
+      "slots": 1,
+      "claimEvents": 1,
+      "commandReceipts": 1,
+      "tripState": "CLAIMED",
+      "before": {
+        "onHand": 20,
+        "reserved": 20,
+        "out": 0,
+        "delivered": 0,
+        "net": 20
+      },
+      "after": {
+        "onHand": 20,
+        "reserved": 20,
+        "out": 0,
+        "delivered": 0,
+        "net": 20
+      },
+      "duplicateWriteRejected": true,
+      "storedReceiptIntact": true,
+      "elapsedMs": 179
+    },
+    {
+      "actors": 20,
+      "commits": 1,
+      "conditionFailures": 19,
+      "slots": 1,
+      "claimEvents": 1,
+      "commandReceipts": 1,
+      "tripState": "CLAIMED",
+      "before": {
+        "onHand": 20,
+        "reserved": 20,
+        "out": 0,
+        "delivered": 0,
+        "net": 20
+      },
+      "after": {
+        "onHand": 20,
+        "reserved": 20,
+        "out": 0,
+        "delivered": 0,
+        "net": 20
+      },
+      "duplicateWriteRejected": true,
+      "storedReceiptIntact": true,
+      "elapsedMs": 115
+    },
+    {
+      "actors": 20,
+      "commits": 1,
+      "conditionFailures": 19,
+      "slots": 1,
+      "claimEvents": 1,
+      "commandReceipts": 1,
+      "tripState": "CLAIMED",
+      "before": {
+        "onHand": 20,
+        "reserved": 20,
+        "out": 0,
+        "delivered": 0,
+        "net": 20
+      },
+      "after": {
+        "onHand": 20,
+        "reserved": 20,
+        "out": 0,
+        "delivered": 0,
+        "net": 20
+      },
+      "duplicateWriteRejected": true,
+      "storedReceiptIntact": true,
+      "elapsedMs": 116
+    },
+    {
+      "actors": 20,
+      "commits": 1,
+      "conditionFailures": 19,
+      "slots": 1,
+      "claimEvents": 1,
+      "commandReceipts": 1,
+      "tripState": "CLAIMED",
+      "before": {
+        "onHand": 20,
+        "reserved": 20,
+        "out": 0,
+        "delivered": 0,
+        "net": 20
+      },
+      "after": {
+        "onHand": 20,
+        "reserved": 20,
+        "out": 0,
+        "delivered": 0,
+        "net": 20
+      },
+      "duplicateWriteRejected": true,
+      "storedReceiptIntact": true,
+      "elapsedMs": 101
+    }
+  ]
+}

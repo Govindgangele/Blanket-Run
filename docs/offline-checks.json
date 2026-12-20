@@ -1,0 +1,54 @@
+{
+  "scope": "Standalone Role D only. No AWS deployment or production API involved.",
+  "node": "24.24.0",
+  "infraTests": [
+    "bundled ESM handlers can use function, constant and esbuild alias syntax",
+    "a comment, a default export, a stub, a sibling chunk or a syntax error cannot pass",
+    "no credentials stops all follow-up requests",
+    "read-only inspection keeps denied calls distinct from confirmed absences",
+    "an inaccessible parent does not make its children look absent",
+    "CLI pagination, application secret and email are handled safely",
+    "read-only smoke validates both Lambdas, 24 JWT routes, auth rejection and the hosted SPA",
+    "smoke catches public",
+    "smoke catches drift",
+    "smoke catches missing401",
+    "smoke catches wide",
+    "isolated synthesis with temporary handlers, never a release asset"
+  ],
+  "qaTests": [
+    "business conflicts are terminal, with a single /api prefix and Bearer token",
+    "429 and transient 503 retry at most twice with a stable request key",
+    "an unwanted URL cannot carry credentials away from the API",
+    "synthetic roster and empty opening balance",
+    "all eight supplied board scenes reconcile to one net intake",
+    "detect missing slot, wrong totals, duplicate active and over-reservation",
+    "race validator rejects false wins and incomplete evidence",
+    "unknown API origin is rejected before credentials leave the process",
+    "response loss reuses exact method, body and key",
+    "scripted race exercises the QA harness only",
+    "scripted delivery exercises the QA harness only",
+    "scripted return exercises the QA harness only",
+    "scripted hold fixture checks custody guards",
+    "scripted expiry fixture checks custody guards",
+    "scripted pause fixture checks custody guards",
+    "scripted cancel fixture checks custody guards",
+    "scripted reverse fixture checks custody guards",
+    "a stale acknowledgment or unknown trip state cannot count as delivery"
+  ],
+  "offlineChecksPassed": 30,
+  "cloudFormation": {
+    "region": "ap-south-1",
+    "tool": "cfn-lint 1.64.0",
+    "temporaryAssets": true,
+    "resources": 43,
+    "warnings": 0,
+    "errors": 0
+  },
+  "baseline": {
+    "operations": 24,
+    "keyedMutations": 17,
+    "boardFixtures": 8
+  },
+  "transactionRun": "2026-12-20T11:26:16.652Z",
+  "liveAcceptance": "NOT_RUN"
+}

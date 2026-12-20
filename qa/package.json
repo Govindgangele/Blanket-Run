@@ -1,0 +1,26 @@
+{
+  "name": "@blanket-run/demo-qa",
+  "version": "4.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node scripts/check.mjs",
+    "test": "node --test test/*.test.mjs",
+    "seed": "node scripts/runner.mjs seed",
+    "reset": "node scripts/runner.mjs reset",
+    "race": "node scripts/runner.mjs race",
+    "e2e": "node scripts/runner.mjs e2e",
+    "ranking": "node scripts/ranking.mjs",
+    "local": "node scripts/local-dynamo.mjs"
+  },
+  "dependencies": {
+    "@aws-sdk/client-cloudformation": "3.1194.0",
+    "@aws-sdk/client-cognito-identity-provider": "3.1194.0",
+    "@aws-sdk/client-dynamodb": "3.1194.0",
+    "@aws-sdk/client-sts": "3.1194.0",
+    "@aws-sdk/lib-dynamodb": "3.1194.0"
+  }
+}
