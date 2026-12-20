@@ -99,7 +99,27 @@ export async function graph(db: Store, actor: Actor, c: Command) {
   }
   throw new Failure(409, "QUEUE_CHANGED");
 }
+// UTC calendar seconds sort lexically. Trailing zeros do not change an instant.
+// Keep the complete fractional suffix, just as the domain does.
+function timeKey(value: unknown, client = false) {
+  const match =
+    typeof value === "string" &&
+    /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?Z$/.exec(value);
+  const seconds = match ? Date.parse(match[1] + "Z") : NaN;
+  check(
+    match &&
+      Number.isFinite(seconds) &&
+      new Date(seconds).toISOString().slice(0, 19) === match[1],
+    client ? 400 : 503,
+    client ? "INVALID_FIELDS" : "INVALID_SNAPSHOT",
+  );
+  return match[1] + "." + (match[2] ?? "").replace(/0+$/, "");
+}
+export function compareUtc(a: unknown, b: unknown, client = false) {
+  const left = timeKey(a, client),
+    right = timeKey(b);
+  return left === right ? 0 : left < right ? -1 : 1;
+}
 export const live = (t: Row, o: Row, now: string) =>
   t.state !== "CLAIMED" ||
-  (Date.parse(t.expiresAt) > Date.parse(now) &&
-    Date.parse(o.receiveBy) > Date.parse(now));
+  (compareUtc(t.expiresAt, now) > 0 && compareUtc(o.receiveBy, now) > 0);

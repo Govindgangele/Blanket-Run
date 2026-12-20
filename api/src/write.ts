@@ -7,7 +7,15 @@ import type {
   Change,
 } from "../../shared/contract";
 import type { Action, Row, Rows, Store } from "./store";
-import { check, Failure, graph, member, snapshot, utc } from "./core";
+import {
+  check,
+  compareUtc,
+  Failure,
+  graph,
+  member,
+  snapshot,
+  utc,
+} from "./core";
 
 function guardFor(row: Row) {
   return Object.fromEntries(
@@ -91,14 +99,13 @@ function validate(
   if (a.role === "SHELTER" && o) check(o.siteId === a.siteId, 404, "NOT_FOUND");
   if (a.role === "VOLUNTEER" && op !== "claim")
     check(t?.driver === a.sub, 404, "NOT_FOUND");
+  if (op === "reroute") check(t?.state === "REVIEW", 409, "WRONG_STATE");
   if (op === "stock" && b.kind === "INTAKE")
     check(Number(b.delta) > 0, 400, "INVALID_INTAKE");
   if (["createOrder", "editOrder"].includes(op))
-    check(
-      Date.parse(String(b.receiveBy)) > Date.parse(now),
-      400,
-      "INVALID_DEADLINE",
-    );
+    check(compareUtc(b.receiveBy, now, true) > 0, 400, "INVALID_DEADLINE");
+  if (op === "pickup")
+    check(t?.state === "CLAIMED" && t.version === b.expectedVersion);
   if (op === "claim")
     check(t?.state === "RESERVED" && !s.slots[a.sub], 409, "TAKEN");
   if (["claim", "pickup", "allocate"].includes(op))
@@ -125,10 +132,10 @@ function validate(
           driver.role === "VOLUNTEER" &&
           driver.actorRef === b.driverRef,
       );
-      check(Date.parse(t.expiresAt!) > Date.parse(now), 409, "EXPIRED");
+      check(compareUtc(t.expiresAt!, now) > 0, 409, "EXPIRED");
     }
     if (["claim", "pickup", "receive", "resume", "acknowledge"].includes(op))
-      check(Date.parse(o.receiveBy) > Date.parse(now), 409, "EXPIRED");
+      check(compareUtc(o.receiveBy, now) > 0, 409, "EXPIRED");
     if (op === "receive")
       check(t.ackRouteRevision === t.routeRevision, 409, "ACK_REQUIRED");
     if (op === "reroute")
@@ -147,7 +154,7 @@ function validate(
     );
   if (op === "expireOrder")
     check(
-      Date.parse(o.receiveBy) <= Date.parse(now) &&
+      compareUtc(o.receiveBy, now) <= 0 &&
         (!o.tripId ||
           o.status === "WAITING" ||
           s.trips[o.tripId]?.version === b.expectedTripVersion),
@@ -155,21 +162,19 @@ function validate(
   if (op === "expireClaim")
     check(
       t?.state === "CLAIMED" &&
-        Date.parse(t.expiresAt!) <= Date.parse(now) &&
-        Date.parse(o.receiveBy) > Date.parse(now),
+        compareUtc(t.expiresAt!, now) <= 0 &&
+        compareUtc(o.receiveBy, now) > 0,
     );
   if (op === "overdue")
-    check(
-      t?.state === "IN_TRANSIT" && Date.parse(o.receiveBy) <= Date.parse(now),
-    );
+    check(t?.state === "IN_TRANSIT" && compareUtc(o.receiveBy, now) <= 0);
   if (op === "cancelOrder" && o.tripId && o.status === "ASSIGNED")
     check(b.expectedTripVersion === s.trips[o.tripId]?.version);
   if (op === "allocate") {
     const p = domain.preview(s, now),
-      until = Date.parse(String(b.validUntil));
+      until = b.validUntil;
     check(
-      until > Date.parse(now) &&
-        until <= Date.parse(p.validUntil) &&
+      compareUtc(until, now, true) > 0 &&
+        compareUtc(until, p.validUntil, true) <= 0 &&
         JSON.stringify(p.winners) === JSON.stringify(b.winners),
       409,
       "QUEUE_CHANGED",
@@ -203,8 +208,32 @@ export async function run(
       ((b.winners ?? []) as string[]).map((id) => [id, randomUUID()]),
     ),
   };
-  async function replay() {
-    const cmd = (await db.read([sk]))[sk];
+  // A write may already have committed. Retry authorization and receipt reads together, never the write.
+  async function readReceipt(recovering: boolean) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        if (recovering && actor.role !== "SYSTEM") {
+          const current = await member(db, actor.sub);
+          check(
+            current.version === actor.version &&
+              current.role === actor.role &&
+              current.siteId === actor.siteId,
+            403,
+            "FORBIDDEN",
+          );
+        }
+        return (await db.read([sk]))[sk];
+      } catch (error) {
+        if (!recovering || error instanceof Failure) throw error;
+        if (attempt >= 2) throw new Failure(503, "UNAVAILABLE");
+        await new Promise((resolve) =>
+          setTimeout(resolve, Math.random() * 40 * (attempt + 1)),
+        );
+      }
+    }
+  }
+  async function replay(recovering = false) {
+    const cmd = await readReceipt(recovering);
     if (!cmd) return;
     check(cmd.fingerprint === fingerprint, 409, "KEY_REUSED");
     check(
@@ -290,23 +319,19 @@ export async function run(
       await db.commit(actions);
       return { status: p.status, data: p.result, replay: false };
     } catch (e: any) {
-      if (actor.role !== "SYSTEM") {
-        const current = await member(db, actor.sub);
-        check(
-          current.version === actor.version &&
-            current.role === actor.role &&
-            current.siteId === actor.siteId,
-          403,
-          "FORBIDDEN",
-        );
-      }
-      const cached = await replay();
+      const cached = await replay(true);
       if (cached) return cached;
       if (e instanceof Failure) throw e;
       const conditional = e.CancellationReasons?.some(
         (r: Row) => r.Code === "ConditionalCheckFailed",
       );
       if (conditional) {
+        // Only a confirmed permanent record can distinguish reuse from another conflict.
+        if (op === "stock") {
+          const intake = "INTAKE#" + b.reference;
+          if ((await db.read([intake]))[intake])
+            throw new Failure(409, "DUPLICATE_REFERENCE");
+        }
         if (op === "claim") {
           const latest = await graph(db, actor, c);
           if (

@@ -30,3 +30,10 @@ Run npm --prefix api run race. Inspect sanitized output for one success, 19 TAKE
 Suggested PR title: Add v4 Lambda adapters, conditional DynamoDB writes and offline tests. Review authorization, transactional guards, command replay and the expiry protocol with Member B. Require a real domain integration run and demo evidence before release.
 
 AI disclosure for D: OpenAI Codex assisted with the TypeScript adapters, test doubles, demo race script, build setup and documentation. Review changes and record real deployment evidence separately. Direct packages and licenses are in DEPENDENCIES.md. The lockfile records transitive sources and versions.
+
+## Integration notes for A, B and D
+
+- A: use pickupAddress only for an unpaused valid claim or a warehouse return. Address is optional and appears only during acknowledged travel before cutoff. Keep custody and dispatch contact visible during review. A missing address never implies delivery or release.
+- A and D: correlate X-Request-Id with the structured requestId log field. Configure API Gateway CORS exposeHeaders to include X-Request-Id and verify from the browser on the demo stack. Gateway-generated failures that bypass Lambda may have different headers.
+- A and B: keep UTC strings intact, including sub-millisecond fractions. Equality closes the window. Do not reconstruct validUntil from a JavaScript Date.
+- A: a confirmed duplicate intake or correction returns 409 DUPLICATE_REFERENCE. A changed payload under a prior command key remains KEY_REUSED. Reconcile the prior entry before creating any new intake.
