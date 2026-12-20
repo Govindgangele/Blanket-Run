@@ -179,6 +179,8 @@ function linkedOrder(state: Snapshot, trip: Trip, status: "ASSIGNED" | "CANCELED
   consistent(order?.id === trip.orderId && order.tripId === trip.id &&
     order.quantity === trip.quantity && order.siteId === trip.destinationId &&
     keyPart(order.siteId) && nonnegative(order.version) && order.status === status);
+  const held = trip.state === "RESERVED" || trip.state === "CLAIMED" ? state.wh.reserved : state.wh.out;
+  consistent(held >= trip.quantity);
   if (status === "ASSIGNED") {
     consistent(!state.wh.waitingIds.includes(order.id));
     activeFor(state, order);
@@ -324,11 +326,11 @@ function allocate(input: Input, now: Instant): Decision {
     reserved: wh.onHand - current.remainingAvailable,
     waitingIds: wh.waitingIds.filter((orderId) => !assigned.has(orderId)),
   })];
-  const tripIds = Object.fromEntries(winners.map((orderId) => [orderId, row(ids.tripIds, orderId)]));
+  const allocations = [];
   const generated = new Set<string>();
   for (const orderId of winners) {
     const order = row(state.orders, orderId)!;
-    const tripId = row(tripIds, orderId);
+    const tripId = row(ids.tripIds, orderId);
     consistent(id(tripId) && !row(state.trips, tripId) && !generated.has(tripId));
     generated.add(tripId);
     const trip: Trip = {
@@ -337,13 +339,19 @@ function allocate(input: Input, now: Instant): Decision {
     };
     changes.push(replace("ORDER#" + orderId, order, { status: "ASSIGNED", tripId }));
     changes.push(create("TRIP#" + tripId, trip));
+    const { quantity, urgency, reason, receiveBy, queuedAt } = order;
+    allocations.push({
+      orderId, tripId, quantity, urgency, receiveBy, queuedAt,
+      ...(reason !== undefined && { reason }),
+    });
   }
   return {
     changes,
-    result: { resourceId: "WH", version: increment(wh.version), tripIds: tripIds as Record<string, string> },
-    event: { ...current, policyVersion: POLICY_VERSION, allocations: winners.map((orderId) => ({
-      orderId, tripId: tripIds[orderId], quantity: state.orders[orderId].quantity,
-    })) },
+    result: {
+      resourceId: "WH", version: increment(wh.version),
+      tripIds: Object.fromEntries(allocations.map(({ orderId, tripId }) => [orderId, tripId])),
+    },
+    event: { ...current, policyVersion: POLICY_VERSION, allocations },
   };
 }
 
@@ -403,15 +411,15 @@ function prePickup(trip: Trip): void {
   if (trip.state === "RESERVED") consistent(trip.driver === undefined && trip.expiresAt === undefined);
 }
 
-function closeBeforePickup(input: Input, now: Instant, releasing?: Trip): Decision {
+function closeBeforePickup(input: Input, now: Instant, release?: { trip: Trip; order: Order }): Decision {
   const { actor, state, command: { op, body, orderId } } = input;
   const { wh } = state;
   const expiring = op === "expireOrder";
-  permitted(actor, releasing ? "WAREHOUSE" : expiring ? "SYSTEM" : "SHELTER");
+  permitted(actor, release ? "WAREHOUSE" : expiring ? "SYSTEM" : "SHELTER");
   if (!expiring) field(reason(body.reason), "INVALID_REASON", "Enter a reason.");
-  const order = releasing ? linkedOrder(state, releasing) : orderFor(state, orderId);
+  const order = release?.order ?? orderFor(state, orderId);
   if (actor.role === "SHELTER") owner(actor.siteId === order.siteId);
-  if (!releasing) version(body.expectedVersion, order.version);
+  if (!release) version(body.expectedVersion, order.version);
   conflict(order.status === "WAITING" || order.status === "ASSIGNED");
   const cutoff = storedTime(order.receiveBy);
   if (expiring) conflict(compare(cutoff, now) <= 0, "WRONG_STATE", "The receiving deadline is still open.");
@@ -423,11 +431,13 @@ function closeBeforePickup(input: Input, now: Instant, releasing?: Trip): Decisi
     consistent(wh.waitingIds.includes(order.id) && order.tripId === undefined, "INVALID_QUEUE");
   } else {
     consistent(id(order.tripId));
-    const trip = releasing ?? row(state.trips, order.tripId);
+    const trip = release?.trip ?? row(state.trips, order.tripId);
     consistent(trip?.id === order.tripId);
-    if (!releasing) version(body.expectedTripVersion, trip.version);
+    if (!release) {
+      version(body.expectedTripVersion, trip.version);
+    }
     prePickup(trip);
-    linkedOrder(state, trip);
+    if (!release) linkedOrder(state, trip);
     if (trip.state === "CLAIMED") {
       storedTime(trip.expiresAt);
       changes.push(slotGuard(state, trip, "delete"));
@@ -437,16 +447,16 @@ function closeBeforePickup(input: Input, now: Instant, releasing?: Trip): Decisi
       state: "VOID", driver: undefined, expiresAt: undefined,
     }));
   }
-  const status = releasing ? "WAITING" : expiring ? "EXPIRED" : "CANCELED";
-  if (releasing) conflict(wh.waitingIds.length < QUEUE_LIMIT, "QUEUE_FULL", "The waiting queue is full.");
+  const status = release ? "WAITING" : expiring ? "EXPIRED" : "CANCELED";
+  if (release) conflict(wh.waitingIds.length < QUEUE_LIMIT, "QUEUE_FULL", "The waiting queue is full.");
   changes.push(
     replace("WH", wh, {
-      reserved, waitingIds: releasing ? [...wh.waitingIds, order.id] : wh.waitingIds.filter((id) => id !== order.id),
+      reserved, waitingIds: release ? [...wh.waitingIds, order.id] : wh.waitingIds.filter((id) => id !== order.id),
     }),
     replace("ORDER#" + order.id, order, { status, tripId: undefined }),
-    activeGuard(state, order, releasing ? "check" : "delete"),
+    activeGuard(state, order, release ? "check" : "delete"),
   );
-  return releasing ? resource({ ...releasing, state: "VOID" }, changes) : resource({ ...order, status }, changes);
+  return release ? resource({ ...release.trip, state: "VOID" }, changes) : resource({ ...order, status }, changes);
 }
 
 function tripCommand(input: Input, now: Instant): Decision {
@@ -469,7 +479,7 @@ function tripCommand(input: Input, now: Instant): Decision {
 
   switch (op) {
     case "release":
-      return closeBeforePickup(input, now, trip);
+      return closeBeforePickup(input, now, { trip, order });
     case "claim": {
       prePickup(trip);
       running(wh);
@@ -488,6 +498,7 @@ function tripCommand(input: Input, now: Instant): Decision {
     case "expireClaim": {
       permitted(actor, op === "unclaim" ? "VOLUNTEER" : "SYSTEM");
       conflict(trip.state === "CLAIMED");
+      prePickup(trip);
       open(cutoff, now);
       const expiry = storedTime(trip.expiresAt);
       if (op === "expireClaim") conflict(compare(expiry, now) <= 0);

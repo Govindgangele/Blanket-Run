@@ -302,6 +302,19 @@ test("a full 20-order allocation fits the transaction budget and uses distinct r
   assert.equal(apply(state, decision).wh.reserved, 400);
 });
 
+test("the allocation event records why each winning order ranked where it did", () => {
+  const state = snapshot();
+  const p = preview(state, NOW);
+  const decision = command(state, warehouse, "allocate", p);
+  const winner = state.orders.N;
+  assert.deepEqual(decision.event.allocations, [{
+    orderId: winner.id, tripId: LABEL, quantity: winner.quantity,
+    urgency: winner.urgency, reason: winner.reason, receiveBy: winner.receiveBy, queuedAt: winner.queuedAt,
+  }]);
+  assert.deepEqual(decision.event.skipped, p.skipped);
+  assert.equal(decision.event.remainingAvailable, p.remainingAvailable);
+});
+
 test("complete BR-101 sequence reproduces all eight ledger and trip snapshots", () => {
   let state = snapshot();
   conservation(state);
@@ -350,6 +363,21 @@ test("claim requires a free slot, a live cutoff and dispatch running", () => {
   assert.equal(apply(state, decision).wh.reserved, 20);
 });
 
+test("a mathematically balanced ledger must still cover the linked trip's stock", () => {
+  const reserved = snapshot("reserved");
+  reserved.wh.reserved = 19;
+  reject(tripAction(reserved, driver, "claim"), "INVALID_SNAPSHOT", 503);
+
+  const review = snapshot("review");
+  review.wh.out = 19;
+  review.wh.onHand = 1;
+  assert.throws(() => candidates(review, LABEL, boards.review.serverTime), { code: "INVALID_SNAPSHOT" });
+  reject(tripAction(review, warehouse, "reroute", {
+    orderId: "R", queueVersion: review.wh.version, reason: "River confirmed capacity",
+  }), "INVALID_SNAPSHOT", 503);
+  reject(tripAction(review, warehouse, "start-return", { reason: "No alternate" }), "INVALID_SNAPSHOT", 503);
+});
+
 test("unclaim and claim expiry keep the reservation, and a stale timer cannot clear a new owner", () => {
   const state = snapshot("claimed");
   const expiry = state.trips[LABEL].expiresAt;
@@ -363,6 +391,14 @@ test("unclaim and claim expiry keep the reservation, and a stale timer cannot cl
     reject(tripAction(next, system, "expireClaim", { expectedVersion: 2 }, expiry), "WRONG_STATE");
     assert.equal(next.slots.V02.tripId, LABEL);
   }
+});
+
+test("unclaim and claim expiry refuse a claimed trip with a post-pickup route", () => {
+  const state = snapshot("claimed");
+  state.trips[LABEL].routeRevision = 2;
+  const expiry = state.trips[LABEL].expiresAt;
+  reject(tripAction(state, driver, "unclaim"), "INVALID_SNAPSHOT", 503);
+  reject(tripAction(state, system, "expireClaim", {}, expiry), "INVALID_SNAPSHOT", 503);
 });
 
 test("assigned expiry wins at the exact cutoff and worker requires both observed versions", () => {
@@ -473,6 +509,7 @@ test("a return retains the load until an intact check-in and blocks open inciden
   assert.equal(returning.wh.out, 20);
   assert.equal(returning.orders.N.status, "CANCELED");
   assert.equal(returning.trips[LABEL].orderId, "N");
+  reject(tripAction(returning, warehouse, "release", { reason: "Release" }), "WRONG_STATE");
   reject(tripAction(returning, warehouse, "confirm-return", count(19)), "COUNT_MISMATCH");
   reject(tripAction(returning, driver, "report", { reason: "Damaged" }), "FORBIDDEN", 403);
   const damaged = apply(returning, tripAction(returning, warehouse, "report", { reason: "One blanket damaged" }));

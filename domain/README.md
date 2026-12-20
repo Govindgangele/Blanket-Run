@@ -9,7 +9,8 @@ bundles this TypeScript source directly.
 - `candidates` ranks exact-quantity waiting orders for a trip in review. The
   warehouse confirms the first ranked shelter before submitting the reroute.
 - `plan` returns versioned business changes and one event with affected records,
-  stock deltas and resulting balances. Member C commits the transaction, checks
+  stock deltas and resulting balances. Allocation events also retain the inputs
+  that determined the winning order of requests. Member C commits the transaction, checks
   membership and pickup identity, stamps the actor, and guards command replay and
   permanent intake reference uniqueness.
 
@@ -40,6 +41,7 @@ AWS transaction atomicity, Cognito and deployed clients require the team's test 
 | --- | --- |
 | Invalid quantity, deadline, urgency reason or label | 400 with no planned writes |
 | Invalid queue, missing required linked row or mismatched pointer | Fail closed with no planned writes |
+| Reserved or out stock is below the linked trip's load | 503 `INVALID_SNAPSHOT` |
 | Correction would consume a reservation | 409 `INSUFFICIENT_STOCK` |
 | Stale allocation or reroute proposal | 409 `QUEUE_CHANGED` |
 | Claimed trip or occupied driver slot | 409 `TAKEN` |
