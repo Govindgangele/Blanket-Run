@@ -1,3 +1,4 @@
+import * as real from "../../domain/index";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -156,9 +157,9 @@ const fake: Domain = {
     };
   },
 };
-function setup() {
+function setup(domain: Domain = fake) {
   const db = new Memory(),
-    api = createApi(db, fake, "client", "https://app");
+    api = createApi(db, domain, "client", "https://app");
   const call = (
     sub: string,
     path: string,
@@ -274,4 +275,76 @@ test("Dynamo request uses separate conditional actions without AWS calls", async
   ]);
   assert.equal(items[0].ConditionCheck.Key.PK, "NET#sample");
   assert.match(items[1].Put.ConditionExpression, /attribute_not_exists/);
+});
+
+test("real domain: allocate, reroute, require driver acknowledgment and receive once", async () => {
+  const { db, call } = setup(real);
+  const wh = db.rows.WH;
+  wh.reserved = 0;
+  delete db.rows["TRIP#BR"];
+  delete db.rows["ACTIVE#NORTH"];
+  delete db.rows["ORDER#N"];
+  const send = async (user: string, path: string, body?: object) => {
+    const r = await call(user, path, body);
+    assert.ok(r.statusCode < 300, path + " " + r.body);
+    return JSON.parse(r.body);
+  };
+  for (const sub of ["n", "r"])
+    await send(sub, "/orders", {
+      quantity: 20,
+      urgency: sub === "n" ? "URGENT" : "STANDARD",
+      reason: "cold",
+      receiveBy: new Date(Date.now() + 3600000).toISOString(),
+    });
+  const { expectedVersion, winners, validUntil } = await send(
+    "w",
+    "/allocation-preview",
+  );
+  const res = await send("w", "/allocate", {
+    expectedVersion,
+    winners,
+    validUntil,
+  });
+  const id = res.tripIds[winners[0]],
+    p = "/trips/" + id + "/";
+  const trip = () => db.rows["TRIP#" + id];
+  const act = (sub: string, op: string, b = {}, route = true) =>
+    send(sub, p + op, {
+      expectedVersion: trip().version,
+      ...(route ? { expectedRouteRevision: trip().routeRevision } : {}),
+      ...b,
+    });
+  await act("v", "claim", {}, false);
+  await act("w", "pickup", { label: id, driverRef: "alias_v" }, false);
+  await act("n", "report", { reason: "closed" });
+  const { queueVersion, orderIds } = await send("w", p + "candidates");
+  await act("w", "reroute", {
+    queueVersion,
+    orderId: orderIds[0],
+    reason: "confirmed",
+  });
+  assert.equal((await call("n", "/trips/" + id)).statusCode, 404);
+  const early = await call("r", p + "receive", {
+    expectedVersion: trip().version,
+    expectedRouteRevision: trip().routeRevision,
+    label: id,
+    countedQuantity: 20,
+  });
+  assert.equal(early.statusCode, 409);
+  assert.equal(JSON.parse(early.body).code, "ACK_REQUIRED");
+  assert.equal(db.rows.WH.out, 20);
+  await act("v", "acknowledge");
+  await act("r", "receive", { label: id, countedQuantity: 20 });
+  assert.equal(db.rows.WH.delivered, 20);
+  assert.equal(db.rows.WH.out, 0);
+  assert.equal(db.rows.WH.onHand, 0);
+  assert.equal(db.rows["SLOT#v"], undefined);
+  const duplicate = await call("r", p + "receive", {
+    expectedVersion: trip().version,
+    expectedRouteRevision: trip().routeRevision,
+    label: id,
+    countedQuantity: 20,
+  });
+  assert.equal(duplicate.statusCode, 409);
+  assert.equal(db.rows.WH.delivered, 20);
 });
