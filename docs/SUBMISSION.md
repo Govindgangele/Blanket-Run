@@ -1,5 +1,7 @@
 # Blanket Run: submission write-up
 
+[Demo video (2:27)](https://www.youtube.com/watch?v=4hDpwOuT_9Q)
+
 ## Problem
 
 In winter relief, blankets pile up in an NGO warehouse while shelters ask for them by phone and message. Two shelters get promised the same stock, two drivers think they own one trip, and when a delivery falls through nobody can say who is holding the load.

@@ -6,6 +6,6 @@ Anthropic Claude also merged the Role D package onto the integrated main branch,
 
 The D package uses synthetic offline tests. A person must review permissions, cost, role mapping and the actual deployed results before release. Human approval and live AWS validation are pending. No manual verification is claimed here.
 
-Other members, as stated in this repository: the starter contract, fixtures and local checks were assisted by ChatGPT (OpenAI). The domain (Member B) and API (Member C) READMEs each disclose OpenAI Codex for implementation, tests and documentation. The web README (Member A) has no AI-use statement, so Hariom Gupta must confirm the tools used before submission. Include all tools actually used, including autocomplete and review assistants, in the submitted write-up.
+Other members, as stated in this repository: the starter contract, fixtures and local checks were assisted by ChatGPT (OpenAI). The domain (Member B) and API (Member C) READMEs each disclose OpenAI Codex for implementation, tests and documentation. The web README (Member A) has no AI-use statement, so the tools used for the web client are not recorded in this repository.
 
 The independent package also includes a local DynamoDB transaction probe, smoke-test adapters and an offline report generated with OpenAI ChatGPT / Codex. Scripted tests are marked as such. The locally observed database probes are separate from any evidence of the deployed product.
