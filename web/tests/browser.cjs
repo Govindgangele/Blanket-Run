@@ -12,25 +12,27 @@ const cors={'Access-Control-Allow-Origin':url.slice(0,-1),
 async function run(page) {
   const writes=[],errors=[]
   const epoch=Date.parse(boards.waiting.serverTime)
-  let current,reply,preview
-  function set(role,scene) {
+  let current,reply,preview,site,candidates
+  function set(role,scene,siteId='NORTH') {
+    site=siteId
+    candidates=previews.review
     current=structuredClone(boards[scene])
     current.role=role
     current.serverTime=boards.waiting.serverTime
     if (role!=='WAREHOUSE') delete current.wh
     if (role==='SHELTER') {
-      current.orders=current.orders.filter(o=>o.siteId==='NORTH')
-      current.trips=current.trips.filter(t=>t.destinationId==='NORTH')
+      current.orders=current.orders.filter(o=>o.siteId===site)
+      current.trips=current.trips.filter(t=>t.destinationId===site)
     }
     if (role==='VOLUNTEER') {
       current.orders=[]
-      if (scene==='claimed') current.slotTripId=current.trips[0].id
+      if (['claimed','picked','review','rerouted','acknowledged'].includes(scene)) current.slotTripId=current.trips[0].id
     }
     preview={...previews.waiting,expectedVersion:current.wh?.version}
   }
   const time=()=>new Date(epoch+Date.now()-started).toISOString()
   let started=Date.now()
-  page.setDefaultTimeout(6000)
+  page.setDefaultTimeout(20000)
   page.on('pageerror',e=>errors.push(e.message))
   // Mount the real Console without a Cognito session. The dev selectors cannot submit commands.
   await page.route('**/src/Demo.tsx*',route=>route.fulfill({contentType:'text/javascript',
@@ -41,8 +43,9 @@ async function run(page) {
     const respond=(json,status=200)=>route.fulfill({status,json,headers:cors})
     if (request.method()==='OPTIONS') return route.fulfill({status:204,headers:cors})
     if (request.method()==='GET') {
-      if (path==='/me') return respond({role:current.role,actorRef:current.role,siteId:'NORTH',serverTime:time()})
+      if (path==='/me') return respond({role:current.role,actorRef:current.role,siteId:site,serverTime:time()})
       if (path==='/board') return respond({...current,serverTime:time()})
+      if (path.endsWith('/candidates')) return respond(candidates)
       if (path==='/allocation-preview') return respond(preview)
       if (path.endsWith('/events')) return respond({items:[]})
       return respond({},404)
@@ -50,7 +53,8 @@ async function run(page) {
     const key=request.headers()['idempotency-key']
     writes.push({path,key,body:request.postData(),method:request.method()})
     if (reply==='drop') return route.abort()
-    if (reply==='TAKEN' || reply==='QUEUE_CHANGED') return respond({code:reply,message:'Conflict',retryable:false},409)
+    if (['TAKEN','QUEUE_CHANGED','ROUTE_CHANGED','ACK_REQUIRED','COUNT_MISMATCH','WRONG_STATE'].includes(reply))
+      return respond({code:reply,message:'Conflict',retryable:false},409)
     return respond({op:reply,version:2,eventId:'event-1',resourceId:'BR-101',serverTime:time(),
       ...(reply==='allocate' && {tripIds:{N:'BR-101'}})},reply==='createOrder'?201:200)
   })
@@ -58,8 +62,8 @@ async function run(page) {
   const click=name=>button(name).click()
   const fill=(name,value)=>page.locator('dialog [name='+name+']').fill(value)
   const see=text=>page.getByText(text,{exact:false}).first().waitFor()
-  const fresh=async(role,scene)=>{
-    set(role,scene)
+  const fresh=async(role,scene,siteId)=>{
+    set(role,scene,siteId)
     started=Date.now()
     await page.goto(url)
     await see('Updated ')
@@ -189,8 +193,150 @@ async function run(page) {
   assert.equal(await button('Verify pickup').count(),0)
   assert.equal(new Set(writes.map(w=>w.key)).size,writes.length-1)
   assert.equal(writes.length,13)
+  console.log('Passed the ten pre-departure operations and recovery checks.')
+
+  const check=name=>page.locator('dialog [name='+name+']').check()
+  const pressFocus=()=>page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+  const tripPath='/trips/BR-101/'
+  const count=async(quantity='20')=>{
+    await fill('label','BR-101')
+    await fill('countedQuantity',quantity)
+    await click('Review details')
+  }
+  const noButton=async name=>assert.equal(await button(name).count(),0)
+
+  // A former destination cannot finish an open receipt dialog after a refresh.
+  await fresh('SHELTER','picked')
+  await click('Receive blankets')
+  await count()
+  set('SHELTER','rerouted')
+  await pressFocus()
+  await see('Action unavailable')
+  assert.ok(await button('Confirm').isDisabled())
+  assert.ok(!(await page.locator('main').innerText()).includes('River Shelter'))
+  await page.keyboard.press('Escape')
+  await noButton('Receive blankets')
+
+  await fresh('SHELTER','picked')
+  await click('Report an issue')
+  await fill('reason','Another donor covered this request')
+  set('SHELTER','review')
+  assert.equal((await send('report',tripPath+'report')).expectedRouteRevision,1)
+  await noButton('Receive blankets')
+  await fresh('WAREHOUSE','review')
+  await click('Resume delivery')
+  await check('agreement')
+  await check('intact')
+  await fill('reason','Resolved at gate')
+  assert.match((await send('resume',tripPath+'resume')).reason,/20 intact/)
+
+  await fresh('WAREHOUSE','review')
+  await click('Reroute trip')
+  await check('agreement')
+  await fill('reason','Confirmed by phone')
+  await click('Review details')
+  current.wh.version++
+  await pressFocus()
+  await see('Action unavailable')
+  assert.ok(await button('Confirm').isDisabled())
+  await page.keyboard.press('Escape')
+  await fresh('WAREHOUSE','review')
+  await click('Reroute trip')
+  await check('agreement')
+  await fill('reason','Confirmed again')
+  set('WAREHOUSE','rerouted')
+  const moved=await send('reroute',tripPath+'reroute')
+  assert.equal(moved.orderId,'R')
+  assert.equal(moved.queueVersion,previews.review.queueVersion)
+  await see('Route changed')
+  await fresh('SHELTER','rerouted','RIVER')
+  await noButton('Receive blankets')
+  await fresh('VOLUNTEER','rerouted')
+  await click('Accept route')
+  await check('stopped')
+  set('VOLUNTEER','acknowledged')
+  assert.deepEqual(await send('acknowledge',tripPath+'acknowledge'),{expectedVersion:5,expectedRouteRevision:2})
+  await noButton('Accept route')
+
+  // A competing report wins after the review step. The client must not display a receipt.
+  await fresh('SHELTER','picked')
+  await click('Receive blankets')
+  await count()
+  set('SHELTER','review')
+  reply='WRONG_STATE'
+  await click('Confirm')
+  await see('The record changed')
+  await see('Delivery on hold')
+  await noButton('Receive blankets')
+  assert.equal(await page.locator('.receipt').count(),0)
+
+  await fresh('SHELTER','picked')
+  await click('Receive blankets')
+  await count('19')
+  await see('No delivery receipt')
+  await noButton('Confirm')
+  reply='report'
+  await click('Send report')
+  await see('Incident report confirmed')
+  assert.equal(writes.at(-1).path,tripPath+'report')
+  assert.match(JSON.parse(writes.at(-1).body).reason,/19 usable/)
+
+  // An accepted receipt can be recovered with its original key even after the trip closes.
+  await fresh('SHELTER','acknowledged','RIVER')
+  await click('Receive blankets')
+  await count()
+  reply='drop'
+  set('SHELTER','delivered','RIVER')
+  await click('Confirm')
+  await see('Outcome unknown')
+  await page.reload()
+  await see('Retry same request')
+  reply='receive'
+  await click('Retry same request')
+  await see('Delivery receipt')
+  await see('event-1')
+  assert.deepEqual(writes.at(-1),writes.at(-2))
+  assert.equal(writes.at(-1).path,tripPath+'receive')
+  assert.deepEqual(JSON.parse(writes.at(-1).body),{expectedVersion:6,expectedRouteRevision:2,label:'BR-101',countedQuantity:20})
+  await noButton('Receive blankets')
+
+  await fresh('WAREHOUSE','review')
+  candidates={queueVersion:current.wh.version,orderIds:[]}
+  await click('Refresh candidates')
+  await see('No matching request')
+  await noButton('Reroute trip')
+  await click('Start return')
+  await fill('reason','No other site available')
+  const returning={...current.trips[0],state:'RETURNING',version:5,routeRevision:2,issue:undefined}
+  current.trips=[returning]
+  assert.equal((await send('start-return',tripPath+'start-return')).expectedRouteRevision,1)
+  await click('Dismiss')
+  await click('Check in return')
+  await check('damaged')
+  await count()
+  await see('No blankets will be restocked')
+  reply='report'
+  current.trips=[{...returning,version:6,issue:'Damaged'}]
+  await click('Send report')
+  await see('Return incident open')
+  await noButton('Check in return')
+  assert.equal(writes.at(-1).path,tripPath+'report')
+
+  // Independent intact return. There is no UI for clearing an existing incident.
+  await fresh('WAREHOUSE','review')
+  current.trips=[returning]
+  await click('Refresh board')
+  await click('Check in return')
+  await fill('label','BR-101')
+  await fill('countedQuantity','20')
+  current.trips=[{...returning,state:'RETURNED',version:6}]
+  current.wh={...current.wh,onHand:20,out:0,version:4}
+  assert.equal((await send('confirm-return',tripPath+'confirm-return')).countedQuantity,20)
+  await see('Return receipt')
+  await noButton('Check in return')
+  assert.equal(new Set(writes.map(w=>w.key)).size,writes.length-2)
   assert.deepEqual(errors,[])
-  console.log('Passed all ten operations with scripted HTTP responses, including lost response, replay and conflicts.')
+  console.log('Passed all seven post-pickup operations, stale reviews, conflicts, discrepancy reports and receipt replay.')
 }
 
 ;(async()=>{

@@ -99,3 +99,16 @@ test('replay expires after seven days, unavailable storage blocks dispatch',asyn
   await assert.rejects(full.run(claim,send,signal,clock),/full/)
   assert.equal(calls,0)
 })
+test('receipt conflicts give a specific recovery step and never auto-replay',async()=>{
+  const receive={op:'receive',id:'BR-101',body:{expectedVersion:6,expectedRouteRevision:2,label:'BR-101',countedQuantity:20}}
+  for (const [code,expected] of [['ROUTE_CHANGED',/review the new destination/],
+    ['ACK_REQUIRED',/driver to acknowledge/],['COUNT_MISMATCH',/Report the count discrepancy/]]) {
+    let calls=0
+    const queue=commandQueue(memory(),'shelter')
+    const outcome=await queue.run(receive,async()=>{calls++;return failure(409,code)},signal,clock)
+    assert.equal(calls,1)
+    assert.equal(outcome.kind,'rejected')
+    assert.match(outcome.message,expected)
+    assert.equal(queue.pending(),undefined)
+  }
+})
