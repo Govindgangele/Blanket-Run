@@ -1,5 +1,7 @@
 # Demo video script (target 2:45, hard limit 3:00)
 
+Planning notes written before recording. AWS was not deployed, so Version A was not used.
+
 Rules: show only what is real. Hide the AWS account ID, emails and tokens. Fictional data only. Upload as public or unlisted YouTube and check it plays signed out.
 
 ## Version A: use this if the deploy and race passed

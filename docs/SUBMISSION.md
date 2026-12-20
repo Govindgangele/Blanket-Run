@@ -21,6 +21,8 @@ Team: Hariom Gupta (web console), Harsh Kumar Singh (domain rules), Govind Gange
 
 ## Where AWS fits
 
+We ran AWS tools on our own machines. AWS CDK, AWS's open-source framework, synthesizes the stack, and the demo video shows it. DynamoDB Local ran the contention probe described below. No AWS cloud service was called.
+
 The stack is defined in `infra/` as code (AWS CDK). It uses:
 
 - Amplify Hosting for the web client.

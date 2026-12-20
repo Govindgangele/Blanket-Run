@@ -4,7 +4,9 @@ The v4 fixtures, names, locations and quantities are fictional. No operational s
 
 Local verification used [DynamoDB Local 3.3.2](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/DynamoDBLocal.DownloadingAndRunning.html) under the Amazon DynamoDB Local License Agreement, [OpenJDK 21](https://openjdk.org/projects/jdk/21/) under GPL v2 with the Classpath Exception, [cfn-lint 1.64.0](https://pypi.org/project/cfn-lint/1.64.0/) under MIT-0 and [Node.js 24.24.0](https://nodejs.org/) under its MIT and bundled third-party licenses. These tools are unmodified and their binaries are not redistributed. The optional live CLI steps require [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html).
 
-Run node qa/scripts/credits.mjs on the integrated revision. Check licenses, notices, media, fonts and templates manually with each owner before publication. Missing package manifests at generation time — none.
+The package table was generated with node qa/scripts/credits.mjs. Missing package manifests at generation time — none.
+
+Fonts: IBM Plex Sans and IBM Plex Mono, SIL OFL 1.1, with notices in web/public/fonts. The winter illustration and line icons were adapted from the team's Field Ledger design study.
 
 | Package and source | Version | License from lock | Use |
 |---|---|---|---|

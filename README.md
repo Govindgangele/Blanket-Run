@@ -1,10 +1,16 @@
 # Blanket Run
 
+![checks](https://github.com/Govindgangele/Blanket-Run/actions/workflows/check.yml/badge.svg?branch=feat/platform)
+
 Winter relief dispatch for one NGO warehouse and up to 20 shelters: reserve whole blanket orders, give each trip exactly one driver, and keep every load accounted for.
 
 **[Demo video (2:27)](https://www.youtube.com/watch?v=4hDpwOuT_9Q)** · [Submission write-up](docs/SUBMISSION.md) · [AI use](docs/AI-USE.md) · [Credits](docs/CREDITS.md)
 
 > **Status:** not deployed. The AWS stack is defined with AWS CDK and synthesizes, but no live AWS run has happened. The tests and the demo use local code and fictional data.
+
+![Warehouse dispatch board showing a trip that needs review](docs/images/dispatch-board.jpg)
+
+*The warehouse dispatch board in local practice mode, with fictional data.*
 
 ## The problem
 
@@ -17,6 +23,12 @@ Blankets pile up in a warehouse while shelters ask for them by phone. The same s
 3. Pickup is checked against the physical label and the driver reference.
 4. If a shelter cannot receive, the load is rerouted with the same driver, who must acknowledge the new route.
 5. The receiving shelter enters the counted quantity. A replayed receipt changes nothing.
+
+## AWS tools we ran locally
+
+- **AWS CDK** (AWS open-source framework) defines the whole stack and synthesizes it. The demo video shows this.
+- **DynamoDB Local** ran a contention probe: five 20-actor runs, each with one winner ([record](docs/local-dynamo.json)). It tests a probe fixture, not our deployed handlers.
+- **127 offline tests** (domain 26, API 22, web 48, infra 12, QA 19). GitHub Actions runs them on every push.
 
 ## AWS design (not deployed)
 
@@ -54,10 +66,9 @@ All paths use /api. Reads include /me, /board, /allocation-preview and trip deta
 
 - [D deployment and hosting](infra/README.md)
 - [Isolated demo and acceptance tests](qa/README.md)
-- [Release checklist](docs/RELEASE.md), [AI disclosure](docs/AI-USE.md) and [credits](docs/CREDITS.md)
-- [Submission write-up](docs/SUBMISSION.md) and [demo video script](docs/DEMO-SCRIPT.md)
+- [AI disclosure](docs/AI-USE.md) and [credits](docs/CREDITS.md)
 
-This branch contains offline synthesis and QA tests using disposable handlers and fictional fixtures. Live AWS contention and end-to-end results remain unverified. Only actual test runs should produce evidence. The pilot is limited to one region, a single warehouse, full loads and synthetic data.
+The infrastructure and QA tests run offline with disposable handlers and fictional fixtures. Live AWS contention and end-to-end results are unverified. The pilot is limited to one region, a single warehouse, full loads and synthetic data.
 
 ## Reproduce the checks
 
@@ -71,7 +82,7 @@ Use Node.js 24. Run the following from the package root. Only initial dependency
     npm --prefix qa test
     npm --prefix qa run build
 
-The included shared contract, fixtures and baseline checker are unchanged inputs for standalone verification. Keep the team's versions during integration. The infrastructure and QA folders own independent lockfiles. The live commands require the reviewed integrated app and an authorized demo account. No credentials belong in the project.
+The infrastructure and QA folders own independent lockfiles. The live commands require an authorized demo account. No credentials belong in the project.
 
 ## Results and limits
 
